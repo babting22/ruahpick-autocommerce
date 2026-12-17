@@ -32,3 +32,24 @@ npm run dev
 ```
 
 브라우저에서 `http://localhost:3000` 접속
+
+---
+
+## 외부 접속 · 배포 방법 (2가지)
+
+### 방법 1: 즉시 무료 HTTPS 외부 접속 (Cloudflare Tunnel · 네이버 커머스 IP 유지)
+1. `frontend/.env.local`에 `DASHBOARD_PASSWORD=원하는비밀번호` 설정 (외부 도메인 접속 시 로그인 화면 자동 잠금)
+2. 아래 명령어로 Cloudflare 터널 실행:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\start_external_tunnel.ps1
+   ```
+3. 출력되는 `https://xxxx.trycloudflare.com` 주소로 휴대폰·외부 PC 어디서나 접속
+
+### 방법 2: 24시간 클라우드 배포 (Vercel + Docker / Render / 고정 IP VPS)
+- **프론트엔드 (`frontend/`)**: Vercel에서 GitHub 저장소 Import → Root Directory를 `frontend`로 지정 → 환경변수 설정:
+  - `BACKEND_INTERNAL_URL=https://배포된-백엔드-주소`
+  - `DASHBOARD_PASSWORD=원하는비밀번호`
+- **백엔드 (`backend/Dockerfile` 또는 `render.yaml` / `docker-compose.yml`)**:
+  - Chromium + 한글 폰트(`fonts-noto-cjk`)가 내장된 `backend/Dockerfile`로 배포하면 860px 통이미지 스마트스토어 자동 등록이 그대로 동작합니다.
+  - **중요**: 네이버 커머스 API를 클라우드에서 호출하려면 고정 공인 IP를 제공하는 VPS(AWS Lightsail / Oracle Cloud 등 + `docker-compose.yml`) 또는 Static Outbound IP 애드온을 사용하고, 해당 IP를 [네이버 커머스 API 센터](https://apicenter.commerce.naver.com) `API 호출 IP`에 추가하세요.
+

@@ -1,10 +1,12 @@
 # === Secrets & Environment (NEVER commit) ===
 .env
 .env.local
+frontend/.env.local
 .env.*.local
 !.env.example
 *.pem
 *.key
+tools/
 
 # === Databases & Local Runtime State ===
 *.db

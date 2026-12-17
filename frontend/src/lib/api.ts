@@ -1,5 +1,5 @@
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+// Empty default uses same-origin Next.js /api/* rewrite proxy (works on localhost, Cloudflare Tunnel, and Vercel)
+export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 
 export interface DashboardKPI {
   total_revenue: number;
