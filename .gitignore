@@ -1,0 +1,49 @@
+# === Secrets & Environment (NEVER commit) ===
+.env
+.env.local
+.env.*.local
+!.env.example
+*.pem
+*.key
+
+# === Databases & Local Runtime State ===
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+sourcing_schedule_state.json
+
+# === Python / FastAPI Backend ===
+backend/.venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# === Next.js / Node Frontend ===
+frontend/node_modules/
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/.vercel/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# === Generated / Temporary Media ===
+frontend/public/generated/*.jpg
+frontend/public/generated/*.png
+frontend/public/generated/*.webp
+!frontend/public/generated/.gitkeep
+*.log
+*.tsbuildinfo
+scripts/domeggook_dump.html
+.DS_Store
+Thumbs.db

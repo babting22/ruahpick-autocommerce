@@ -1,0 +1,47 @@
+"""Dual-mode database connection (Local SQLite default / Supabase PostgreSQL)."""
+
+from collections.abc import Generator
+
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from app.config import get_settings
+
+
+class Base(DeclarativeBase):
+    """Base ORM declarative model."""
+
+
+def _build_engine():
+    settings = get_settings()
+    url = settings.database_url
+    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    return create_engine(url, connect_args=connect_args, future=True)
+
+
+engine = _build_engine()
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+
+
+def init_db() -> None:
+    """Create all tables if they do not exist and apply safe SQLite column migrations."""
+    from app.db import models  # noqa: F401
+
+    Base.metadata.create_all(bind=engine)
+
+    # Lightweight auto-migration for newly added nullable columns in existing SQLite DBs
+    insp = inspect(engine)
+    if insp.has_table("product_contents"):
+        cols = {c["name"] for c in insp.get_columns("product_contents")}
+        if "builder_state" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE product_contents ADD COLUMN builder_state JSON"))
+
+
+def get_db() -> Generator[Session, None, None]:
+    """FastAPI dependency yielding a DB session."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

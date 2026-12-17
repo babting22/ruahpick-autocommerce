@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgMop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f766e"/>
+      <stop offset="100%" stop-color="#134e4a"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="800" height="600" rx="16" fill="url(#bgMop)"/>
+
+  <!-- 마룻바닥 라인 -->
+  <line x1="100" y1="480" x2="700" y2="480" stroke="#0d9488" stroke-width="3"/>
+
+  <!-- 물걸레 밀대 슬림 헤드 -->
+  <polygon points="260,450 540,450 510,480 230,480" fill="#f8fafc" stroke="#99f6e4" stroke-width="2"/>
+  <rect x="220" y="480" width="300" height="15" rx="5" fill="#5eead4"/>
+
+  <!-- 스테인리스 핸들 (셀프 스탠딩 서있는 상태) -->
+  <line x1="385" y1="450" x2="385" y2="100" stroke="#e2e8f0" stroke-width="12" stroke-linecap="round"/>
+  <line x1="385" y1="450" x2="385" y2="100" stroke="#94a3b8" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- 원터치 물짜기 슬라이드 레버 -->
+  <rect x="365" y="260" width="40" height="80" rx="10" fill="#0d9488" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="385" cy="300" r="10" fill="#ffffff"/>
+
+  <!-- 극세사 패드 4P 세트 그래픽 -->
+  <g transform="translate(560, 360)">
+    <rect x="0" y="0" width="120" height="25" rx="6" fill="#ccfbf1" stroke="#14b8a6"/>
+    <rect x="5" y="-12" width="120" height="25" rx="6" fill="#99f6e4" stroke="#0d9488"/>
+    <rect x="10" y="-24" width="120" height="25" rx="6" fill="#5eead4" stroke="#0f766e"/>
+    <rect x="15" y="-36" width="120" height="25" rx="6" fill="#2dd4bf" stroke="#115e59"/>
+    <text x="75" y="55" text-anchor="middle" font-family="'Pretendard', sans-serif" font-size="13" font-weight="700" fill="#f0fdfa">극세사 패드 4EA 기본증정</text>
+  </g>
+
+  <text x="400" y="565" text-anchor="middle" font-family="'Pretendard', sans-serif" font-size="17" font-weight="700" fill="#ccfbf1" letter-spacing="1">
+    HANDSFREE SELF-STANDING FLAT MOP SET
+  </text>
+</svg>

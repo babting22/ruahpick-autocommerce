@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgHeat" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e1b4b"/>
+      <stop offset="100%" stop-color="#31104b"/>
+    </linearGradient>
+    <linearGradient id="matGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+    <linearGradient id="heatWave" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f97316"/>
+      <stop offset="50%" stop-color="#ef4444"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <filter id="heatGlow">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <rect width="800" height="600" rx="16" fill="url(#bgHeat)"/>
+
+  <!-- 온열 매트 본체 -->
+  <polygon points="180,380 400,200 640,290 420,490" fill="url(#matGrad)" stroke="#cbd5e1" stroke-width="3"/>
+  
+  <!-- 카본 그래핀 발열선 패턴 -->
+  <g stroke="url(#heatWave)" stroke-width="4" fill="none" opacity="0.85" filter="url(#heatGlow)">
+    <path d="M 230,370 L 410,230 L 590,300"/>
+    <path d="M 280,395 L 420,280 L 550,335"/>
+    <path d="M 330,420 L 430,335 L 510,370"/>
+  </g>
+
+  <!-- 스마트 디지털 온도 조절기 -->
+  <rect x="150" y="410" width="90" height="130" rx="14" fill="#0f172a" stroke="#475569" stroke-width="2"/>
+  <rect x="165" y="425" width="60" height="35" rx="6" fill="#1e293b"/>
+  <text x="195" y="449" text-anchor="middle" font-family="'Pretendard', sans-serif" font-size="20" font-weight="900" fill="#ef4444">42°C</text>
+  <circle cx="195" cy="485" r="14" fill="#ef4444"/>
+  <circle cx="195" cy="515" r="8" fill="#64748b"/>
+
+  <text x="400" y="565" text-anchor="middle" font-family="'Pretendard', sans-serif" font-size="17" font-weight="700" fill="#cbd5e1" letter-spacing="1">
+    GRAPHENE CARBON HEATING MAT · EMF FREE
+  </text>
+</svg>

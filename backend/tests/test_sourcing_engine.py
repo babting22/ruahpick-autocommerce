@@ -1,0 +1,246 @@
+"""Phase 1 Unit Tests: Module 1 Sourcing & Fail-Safe Filtering Engine."""
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.adapters.suppliers import MockSupplierAdapter, SupplierCandidate
+from app.db.database import Base
+from app.db.models import Product, ProductRaw
+from app.engines.sourcing_engine import (
+    evaluate_candidate,
+    find_banned_keyword_matches,
+    load_banned_keywords,
+    needs_today_midnight_catchup,
+    run_sourcing_pipeline,
+)
+
+
+def _make_memory_session():
+    engine = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(bind=engine)
+    return sessionmaker(bind=engine, future=True)()
+
+
+class TestSourcingFailSafeRules:
+    def test_passes_valid_candidate_with_kc_and_stock_over_50(self):
+        candidate = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DM-OK-1",
+            raw_name="초음파 무선 미니 가습기 1.5L",
+            category="전기용품",
+            supply_price=11000,
+            supply_shipping_fee=3000,
+            stock_qty=50,
+            kc_cert_number="XU102938-25001A",
+            market_seller_count=3,  # 블루오션 3곳 판매중 (< 10)
+        )
+        decision = evaluate_candidate(candidate)
+        assert decision.passed is True
+        assert decision.reject_reasons == []
+        assert decision.expected_margin_rate is not None
+        assert decision.expected_margin_rate >= 25.0
+
+    def test_rejects_low_stock_49(self):
+        candidate = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DM-LOW-STOCK",
+            raw_name="접이식 캠핑 체어",
+            category="캠핑용품",
+            supply_price=10000,
+            supply_shipping_fee=3000,
+            stock_qty=49,
+        )
+        decision = evaluate_candidate(candidate)
+        assert decision.passed is False
+        assert any("재고 수량 부족" in r for r in decision.reject_reasons)
+
+    def test_rejects_missing_kc_for_regulated_categories(self):
+        for category in ["전기용품", "생활용품", "어린이제품"]:
+            candidate = SupplierCandidate(
+                supplier_name="온채널",
+                supplier_product_code=f"OC-NO-KC-{category}",
+                raw_name=f"테스트 {category} 상품",
+                category=category,
+                supply_price=8000,
+                supply_shipping_fee=3000,
+                stock_qty=100,
+                kc_cert_number=None,
+            )
+            decision = evaluate_candidate(candidate)
+            assert decision.passed is False
+            assert any("KC 인증번호 누락" in r for r in decision.reject_reasons)
+
+    def test_rejects_obfuscated_trademark_keywords(self):
+        banned = load_banned_keywords()
+        # Spacing / case / punctuation evasion attempts
+        assert find_banned_keyword_matches("스 탠 리 스타일 텀블러", banned)
+        assert find_banned_keyword_matches("N.i.k.e 스타일 운동화", banned)
+        assert find_banned_keyword_matches("다이슨 호환 노즐", banned)
+
+        candidate = SupplierCandidate(
+            supplier_name="오너클랜",
+            supplier_product_code="OW-IP-1",
+            raw_name="스 탠 리 스타일 보냉 텀블러 1L",
+            category="주방용품",
+            supply_price=10000,
+            supply_shipping_fee=3000,
+            stock_qty=200,
+        )
+        decision = evaluate_candidate(candidate, banned_keywords=banned)
+        assert decision.passed is False
+        assert any("금칙어/상표권" in r for r in decision.reject_reasons)
+
+    def test_rejects_when_market_benchmark_margin_below_25pct(self):
+        candidate = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DM-LOW-MARGIN",
+            raw_name="저마진 생활 수납함",
+            category="주방용품",
+            supply_price=12000,
+            supply_shipping_fee=3000,
+            stock_qty=120,
+            market_benchmark_price=18000,  # ~10% margin -> fail
+        )
+        decision = evaluate_candidate(candidate)
+        assert decision.passed is False
+        assert any("예상 순마진율 미달" in r for r in decision.reject_reasons)
+
+    def test_rejects_over_competitive_red_ocean_product(self):
+        candidate = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DM-RED-OCEAN",
+            raw_name="흔한 레드오션 스마트폰 거치대",
+            category="생활용품",
+            supply_price=5000,
+            supply_shipping_fee=3000,
+            stock_qty=100,
+            kc_cert_number="CB061R1234-5001",
+            market_seller_count=28,  # 28곳 판매중 -> 탈락 (기준 10곳 미만)
+        )
+        decision = evaluate_candidate(candidate)
+        assert decision.passed is False
+        assert any("경쟁 과열 레드오션" in r for r in decision.reject_reasons)
+
+    def test_pipeline_persists_raw_and_master_products(self):
+        db = _make_memory_session()
+        summary = run_sourcing_pipeline(db, keywords=["겨울가습기"], adapter=MockSupplierAdapter())
+
+        assert summary["total_scanned"] == 6
+        assert summary["approved_count"] == 3
+        assert summary["rejected_count"] == 3
+        assert db.query(ProductRaw).count() == 6
+        assert db.query(Product).count() == 3
+        assert all(p.status == "PENDING" for p in db.query(Product).all())
+
+    def test_rejects_ripoff_wholesale_more_expensive_than_smartstore(self):
+        """도매매 공급가+배송비(12,650원)가 스마트스토어 소매가(6,500원)보다 비싼 바가지 상품 즉시 차단."""
+        candidate = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DOME-70522447",
+            raw_name="극세사 똑딱이 어깨 무릎담요 겨울 캠핑 블랭킷",
+            category="생활/디지털",
+            supply_price=9650,
+            supply_shipping_fee=3000,
+            stock_qty=150,
+            kc_cert_number="KC-SUPPLY-CERTIFIED",
+            market_seller_count=4,
+            market_benchmark_price=6500,  # 스마트스토어 실제 판매가
+        )
+        decision = evaluate_candidate(candidate)
+        assert decision.passed is False
+        assert any("바가지 공급가 차단" in r for r in decision.reject_reasons)
+
+    def test_rejects_overpriced_wholesale_exceeding_70pct_of_retail(self):
+        """매입총원가(15,000원)가 시중 소매가(19,000원)의 70%를 초과하면 가격 경쟁력 미달로 차단."""
+        candidate = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DM-OVER-70",
+            raw_name="스텐 보온 텀블러 900ml",
+            category="주방용품",
+            supply_price=12000,
+            supply_shipping_fee=3000,
+            stock_qty=120,
+            market_seller_count=3,
+            market_benchmark_price=19000,
+        )
+        decision = evaluate_candidate(candidate)
+        assert decision.passed is False
+        assert any("가격 경쟁력 미달" in r for r in decision.reject_reasons)
+
+    def test_passes_competitive_wholesale_with_healthy_retail_margin(self):
+        """시중 소매가(25,000원) 대비 매입총원가(11,000원, 44%)로 마진 25% 이상 확보 시 정상 통과."""
+        candidate = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DM-GOOD-DEAL",
+            raw_name="프리미엄 무선 미니 가습기",
+            category="전기용품",
+            supply_price=8000,
+            supply_shipping_fee=3000,
+            stock_qty=120,
+            kc_cert_number="XU102938-25001A",
+            market_seller_count=3,
+            market_benchmark_price=25000,
+        )
+        decision = evaluate_candidate(candidate)
+        assert decision.passed is True
+        assert decision.reject_reasons == []
+        assert decision.expected_margin_rate is not None
+        assert decision.expected_margin_rate >= 25.0
+
+    def test_midnight_catchup_detects_missed_kst_day_and_prevents_duplicates(self):
+        from datetime import datetime
+
+        today_kst = datetime(2026, 12, 17, 9, 15, 0)
+        # Missed midnight (last auto cycle was yesterday) -> catch-up MUST trigger
+        assert needs_today_midnight_catchup(
+            now_kst=today_kst,
+            state={"last_auto_cycle_date_kst": "2026-12-16"},
+        ) is True
+        # Never ran before -> catch-up MUST trigger
+        assert needs_today_midnight_catchup(
+            now_kst=today_kst,
+            state={"last_auto_cycle_date_kst": None},
+        ) is True
+        # Already ran today -> must NOT duplicate
+        assert needs_today_midnight_catchup(
+            now_kst=today_kst,
+            state={"last_auto_cycle_date_kst": "2026-12-17"},
+        ) is False
+
+    def test_live_item_blocks_when_seller_count_unverified_and_ignores_numeric_id(self, monkeypatch):
+        from app.adapters.markets import _extract_core_search_query
+        import app.engines.sourcing_engine as se
+
+        # Pure-digit wholesale ID must never override product title
+        q = _extract_core_search_query("재물운 해바라기발매트 소프트 규조토", model_code="42270365")
+        assert "42270365" not in q
+        assert "해바라기발매트" in q
+
+        # When live lookup fails (returns None), live DOME-* item must be rejected (no fake hash pass)
+        monkeypatch.setattr(
+            se,
+            "query_market_price_intel",
+            lambda name, model_code="": {
+                "query": name,
+                "source": "UNAVAILABLE",
+                "low_price": None,
+                "benchmark_price": None,
+                "median_price": None,
+                "sample_count": 0,
+                "seller_count": None,
+            },
+        )
+        candidate = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DOME-99999999",
+            raw_name="미확인 테스트 상품",
+            category="생활/디지털",
+            supply_price=5000,
+            supply_shipping_fee=3000,
+            stock_qty=150,
+            kc_cert_number="KC-SUPPLY-CERTIFIED",
+            market_seller_count=None,
+        )
+        decision = evaluate_candidate(candidate)
+        assert decision.passed is False
+        assert any("실시간 검증 실패" in r for r in decision.reject_reasons)

@@ -1,0 +1,37 @@
+{
+  "version": "2026.12",
+  "description": "지식재산권(상표권/저작권/브랜드명) 및 오픈마켓 금지 키워드 블랙리스트 DB",
+  "trademarks": [
+    "나이키", "NIKE",
+    "아디다스", "ADIDAS",
+    "애플", "APPLE", "아이폰", "에어팟", "맥세이프", "MAGSAFE",
+    "삼성", "SAMSUNG", "갤럭시",
+    "다이슨", "DYSON",
+    "샤넬", "CHANEL",
+    "루이비통", "LOUIS VUITTON",
+    "구찌", "GUCCI",
+    "스탠리", "STANLEY",
+    "레고", "LEGO",
+    "디즈니", "DISNEY",
+    "산리오", "SANRIO", "헬로키티", "쿠로미", "시나모롤",
+    "포켓몬", "POKEMON", "피카츄",
+    "카카오프렌즈", "라이언", "춘식이",
+    "무인양품", "MUJI",
+    "이케아", "IKEA",
+    "스타벅스", "STARBUCKS",
+    "코카콜라", "COCA COLA",
+    "샤오미", "XIAOMI",
+    "소니", "SONY",
+    "닌텐도", "NINTENDO",
+    "노스페이스", "THE NORTH FACE",
+    "파타고니아", "PATAGONIA",
+    "크록스", "CROCS",
+    "유니클로", "UNIQLO",
+    "발뮤다", "BALMUDA",
+    "브라운", "BRAUN",
+    "필립스", "PHILIPS"
+  ],
+  "prohibited_claims": [
+    "의약품", "암치료", "항암", "질병치료", "병원처방", "마약", "대마", "이미테이션", "레플리카", "짝퉁", "정품급", "미러급"
+  ]
+}

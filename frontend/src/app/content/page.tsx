@@ -1,0 +1,1014 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Camera,
+  Copy,
+  Download,
+  ExternalLink,
+  EyeOff,
+  Film,
+  ImageDown,
+  KeyRound,
+  Layers,
+  LayoutTemplate,
+  Maximize2,
+  Minimize2,
+  Save,
+  Scissors,
+  Send,
+  Sparkles,
+  Wand2,
+} from "lucide-react";
+import {
+  api,
+  BuilderSectionMeta,
+  BuilderState,
+  ProductContentData,
+  ProductItem,
+} from "@/lib/api";
+import { downloadDetailPagePng } from "@/lib/detailPngExporter";
+
+const API_KEY_STORAGE = "acs_gemini_api_key_override";
+
+const FALLBACK_SECTION_META: Record<string, BuilderSectionMeta> = {
+  hero: { num: "01", name: "히어로 배너", needsImage: true, defaultRatio: "4:3", photoRole: "상품 메인 화보" },
+  problem: { num: "02", name: "공감 · 문제 제기", needsImage: true, defaultRatio: "3:2", photoRole: "일상 공감 연출컷" },
+  checkpoints: { num: "03", name: "핵심 소구점 3가지", needsImage: false, defaultRatio: "16:9", photoRole: "특장점 와이드 컷" },
+  quality: { num: "04", name: "소재 · 품질 스토리", needsImage: true, defaultRatio: "4:3", photoRole: "초근접 소재·마감 디테일" },
+  process: { num: "05", name: "선별 · 검수 공정", needsImage: true, defaultRatio: "3:2", photoRole: "브랜드 검수·스튜디오 컷" },
+  usage: { num: "06", name: "추천 활용법 · 실착용", needsImage: true, defaultRatio: "4:3", photoRole: "실사용 라이프스타일 룩북" },
+  options_reviews: { num: "07", name: "1+1 옵션 · 고객 리뷰 · FAQ", needsImage: true, defaultRatio: "4:3", photoRole: "구성·활용 라이프스타일" },
+  delivery: { num: "08", name: "스펙 · 안심 배송 안내", needsImage: false, defaultRatio: "3:2", photoRole: "친환경 안심 포장 컷" },
+};
+
+const FALLBACK_ASPECT_SPECS: Record<string, { w: number; h: number; label: string }> = {
+  "4:3": { w: 860, h: 645, label: "4:3 표준 상세컷 (860×645)" },
+  "3:2": { w: 860, h: 573, label: "3:2 와이드 연출컷 (860×573)" },
+  "16:9": { w: 860, h: 484, label: "16:9 배너 컷 (860×484)" },
+  "1:1": { w: 860, h: 860, label: "1:1 정방형 상품컷 (860×860)" },
+  "3:4": { w: 860, h: 1147, label: "3:4 세로형 화보 (860×1147)" },
+};
+
+export default function ContentStudioPage() {
+  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [content, setContent] = useState<ProductContentData | null>(null);
+  const [builderState, setBuilderState] = useState<BuilderState | null>(null);
+  const [tone, setTone] = useState<"brand" | "premium" | "deal">("brand");
+  const [activeTab, setActiveTab] = useState<"preview" | "sections">("preview");
+  const [generating, setGenerating] = useState(false);
+  const [savingBuilder, setSavingBuilder] = useState(false);
+  const [compositing, setCompositing] = useState(false);
+  const [batchGenerating, setBatchGenerating] = useState(false);
+  const [generatingSec, setGeneratingSec] = useState<string | null>(null);
+  const [exportingPng, setExportingPng] = useState(false);
+  const [publishingNaver, setPublishingNaver] = useState(false);
+  const [naverPublishResult, setNaverPublishResult] = useState<any>(null);
+  const [showKeyInput, setShowKeyInput] = useState(false);
+  const [apiKeyOverride, setApiKeyOverride] = useState("");
+  const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [iframeAutoHeight, setIframeAutoHeight] = useState<number>(1200);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const measureIframeHeight = () => {
+    try {
+      const doc = iframeRef.current?.contentDocument;
+      const h = doc?.documentElement?.scrollHeight || doc?.body?.scrollHeight || 0;
+      if (h > 600) {
+        setIframeAutoHeight(h + 24);
+      }
+    } catch {
+      // ignore cross-origin
+    }
+  };
+
+  const selectedProduct = products.find((p) => p.id === selectedId) || null;
+  const sectionMeta = content?.section_meta || FALLBACK_SECTION_META;
+  const aspectSpecs = content?.aspect_specs || FALLBACK_ASPECT_SPECS;
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(API_KEY_STORAGE) || "";
+      if (saved) setApiKeyOverride(saved);
+    } catch {
+      // ignore storage error
+    }
+    api.getProducts().then((list) => {
+      setProducts(list);
+      if (list.length > 0) {
+        const preferred = list.find((p) => p.has_content) || list[0];
+        setSelectedId(preferred.id);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    setErrorMsg(null);
+    api
+      .getContent(selectedId)
+      .then((res) => {
+        setContent(res);
+        setBuilderState(res.builder_state || null);
+        if (res.builder_state?.tone) setTone(res.builder_state.tone);
+      })
+      .catch(() => {
+        setContent(null);
+        setBuilderState(null);
+      });
+  }, [selectedId]);
+
+  const handleSaveApiKey = (val: string) => {
+    setApiKeyOverride(val);
+    try {
+      if (val.trim()) localStorage.setItem(API_KEY_STORAGE, val.trim());
+      else localStorage.removeItem(API_KEY_STORAGE);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleGenerate = async (dispatchWebhook = false) => {
+    if (!selectedId) return;
+    setGenerating(true);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      const res = await api.generateContent(
+        selectedId,
+        dispatchWebhook,
+        tone,
+        apiKeyOverride.trim() || undefined
+      );
+      setContent({
+        product_id: res.product_id,
+        seo_title: res.seo_title,
+        detail_html: res.detail_html,
+        builder_state: res.builder_state,
+        section_meta: res.section_meta,
+        aspect_specs: res.aspect_specs,
+        shortform_script: res.shortform_script,
+        card_news: res.card_news,
+        webhook_sent_at: res.webhook_result?.success ? new Date().toISOString() : null,
+      });
+      setBuilderState(res.builder_state || null);
+      setNotice(
+        dispatchWebhook
+          ? `8섹션 상세페이지(${res.engine_mode}) 생성 + SNS 웹훅(${res.webhook_result?.mode}) 발행 완료`
+          : `8섹션 상세페이지 · 15초 숏폼 · 카드뉴스 생성 완료 (${res.engine_mode})`
+      );
+    } catch (e: any) {
+      setErrorMsg(e.message || "생성 중 오류가 발생했습니다.");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleSaveBuilder = async (stateToSave?: BuilderState) => {
+    const target = stateToSave || builderState;
+    if (!selectedId || !target) return;
+    setSavingBuilder(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.saveBuilderState(selectedId, target);
+      setContent((prev) =>
+        prev
+          ? {
+              ...prev,
+              seo_title: res.seo_title,
+              detail_html: res.detail_html,
+              builder_state: res.builder_state,
+            }
+          : prev
+      );
+      setBuilderState(res.builder_state);
+      setNotice("8섹션 구조 및 수정 내용을 저장하고 860px HTML에 즉시 반영했습니다.");
+    } catch (e: any) {
+      setErrorMsg(e.message || "저장 중 오류가 발생했습니다.");
+    } finally {
+      setSavingBuilder(false);
+    }
+  };
+
+  const handleComposeCutout = async (sectionKey = "process") => {
+    if (!selectedId) return;
+    setCompositing(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const ratio = builderState?.sections?.[sectionKey]?.aspectRatio || "4:3";
+      const res = await api.composeCutoutImage(selectedId, {
+        section_key: sectionKey,
+        aspect_ratio: ratio,
+      });
+      setContent((prev) =>
+        prev
+          ? { ...prev, detail_html: res.detail_html, builder_state: res.builder_state }
+          : prev
+      );
+      setBuilderState(res.builder_state);
+      setNotice(
+        `여백 자동 감지·누끼 추출 및 스튜디오 배경 합성을 완료했습니다 (${res.width}×${res.height} · ${
+          res.cutout_applied ? "누끼 적용" : "클린 프레임 적용"
+        }).`
+      );
+    } catch (e: any) {
+      setErrorMsg(e.message || "누끼·배경 합성에 실패했습니다.");
+    } finally {
+      setCompositing(false);
+    }
+  };
+
+  const handleGenerateSectionPhoto = async (secKey: string, silent = false) => {
+    if (!selectedId || !builderState) return false;
+    const sec = builderState.sections[secKey];
+    if (!sec) return false;
+    setGeneratingSec(secKey);
+    if (!silent) {
+      setErrorMsg(null);
+      setNotice(null);
+    }
+    try {
+      const res = await api.generateSectionImage(selectedId, {
+        section_key: secKey,
+        prompt: sec.imagePrompt,
+        aspect_ratio: sec.aspectRatio || sectionMeta[secKey]?.defaultRatio || "4:3",
+        api_key: apiKeyOverride.trim() || undefined,
+      });
+      setContent((prev) =>
+        prev
+          ? { ...prev, detail_html: res.detail_html, builder_state: res.builder_state }
+          : prev
+      );
+      setBuilderState(res.builder_state);
+      if (!silent) {
+        setNotice(
+          `[${sectionMeta[secKey]?.num} ${sectionMeta[secKey]?.name}] 860px 실사 이미지 생성 완료 (${res.model})`
+        );
+      }
+      return true;
+    } catch (e: any) {
+      if (!silent) {
+        setErrorMsg(`[${sectionMeta[secKey]?.name}] ${e.message}`);
+      }
+      return false;
+    } finally {
+      setGeneratingSec(null);
+    }
+  };
+
+  const handleBatchGenerateImages = async () => {
+    if (!selectedId || !builderState) return;
+    setBatchGenerating(true);
+    setErrorMsg(null);
+    setNotice(null);
+
+    const targets = builderState.sectionOrder.filter((key) => {
+      const sec = builderState.sections[key];
+      const meta = sectionMeta[key];
+      return sec?.enabled && meta?.needsImage && !sec.generatedImage && sec.imageMode !== "none";
+    });
+
+    if (targets.length === 0) {
+      setNotice("이미 모든 주요 섹션에 실사 이미지가 배치되어 있습니다. 개별 섹션에서 [실사 재생성]을 눌러보세요.");
+      setBatchGenerating(false);
+      return;
+    }
+
+    let okCount = 0;
+    let failCount = 0;
+    for (const key of targets) {
+      const ok = await handleGenerateSectionPhoto(key, true);
+      if (ok) okCount++;
+      else {
+        failCount++;
+        if (okCount === 0) {
+          setErrorMsg(
+            "실사 이미지 생성 API 호출에 실패했습니다. 상단 [Gemini API 키 설정]에서 유효한 AI Studio 키를 입력하거나 서버 .env 설정을 확인해 주세요."
+          );
+          break;
+        }
+      }
+    }
+    if (okCount > 0) {
+      setNotice(
+        failCount === 0
+          ? `${okCount}개 섹션의 860px 실사 이미지를 일괄 생성했습니다.`
+          : `${okCount}개 생성 완료 · ${failCount}개 실패`
+      );
+    }
+    setBatchGenerating(false);
+  };
+
+  const handleDownloadPng = async () => {
+    if (!selectedProduct || !builderState) return;
+    setExportingPng(true);
+    setErrorMsg(null);
+    try {
+      await downloadDetailPagePng(selectedProduct, builderState);
+      setNotice("860px 통이미지 상세페이지 PNG 파일 저장을 완료했습니다.");
+    } catch (e: any) {
+      setErrorMsg(e.message || "PNG 생성 중 오류가 발생했습니다.");
+    } finally {
+      setExportingPng(false);
+    }
+  };
+
+  const handlePublishNaver = async () => {
+    if (!selectedId || !content) return;
+    setPublishingNaver(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const res = await api.publishToNaverSmartStore(selectedId, { display_status: "ON" });
+      setNaverPublishResult(res);
+      setNotice(
+        `네이버 스마트스토어 등록 완료! 원상품번호 ${res.origin_product_no} · 채널상품번호 ${res.smartstore_channel_product_no} (${res.uploaded_images_count}장 CDN 업로드)`
+      );
+    } catch (e: any) {
+      setErrorMsg(e.message || "네이버 스마트스토어 상품 등록 중 오류가 발생했습니다.");
+    } finally {
+      setPublishingNaver(false);
+    }
+  };
+
+  const handleCopyHtml = async () => {
+    if (!content) return;
+    await navigator.clipboard.writeText(content.detail_html);
+    setNotice("860px 8섹션 상세페이지 HTML 코드가 클립보드에 복사되었습니다.");
+  };
+
+  const updateSectionField = (secKey: string, field: string, value: any) => {
+    if (!builderState) return;
+    setBuilderState({
+      ...builderState,
+      sections: {
+        ...builderState.sections,
+        [secKey]: {
+          ...builderState.sections[secKey],
+          [field]: value,
+        },
+      },
+    });
+  };
+
+  const moveSection = (secKey: string, dir: -1 | 1) => {
+    if (!builderState) return;
+    const order = [...builderState.sectionOrder];
+    const idx = order.indexOf(secKey);
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= order.length) return;
+    [order[idx], order[targetIdx]] = [order[targetIdx], order[idx]];
+    const next = { ...builderState, sectionOrder: order };
+    setBuilderState(next);
+    handleSaveBuilder(next);
+  };
+
+  const toggleSection = (secKey: string, enabled: boolean) => {
+    if (!builderState) return;
+    const next: BuilderState = {
+      ...builderState,
+      sections: {
+        ...builderState.sections,
+        [secKey]: { ...builderState.sections[secKey], enabled },
+      },
+    };
+    setBuilderState(next);
+    handleSaveBuilder(next);
+  };
+
+  const hideSectionImage = (secKey: string) => {
+    if (!builderState) return;
+    const next: BuilderState = {
+      ...builderState,
+      sections: {
+        ...builderState.sections,
+        [secKey]: { ...builderState.sections[secKey], imageMode: "none" },
+      },
+    };
+    setBuilderState(next);
+    handleSaveBuilder(next);
+  };
+
+  const activeSecCount = builderState
+    ? builderState.sectionOrder.filter((k) => builderState.sections[k]?.enabled).length
+    : 0;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-bold mb-1.5">
+            루아 8섹션 상세페이지 엔진 통합 · 860px 규격
+          </div>
+          <h1 className="text-2xl font-bold text-slate-900">
+            8섹션 상세페이지 · 실사 생성 스튜디오
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            웹서치·비전 분석 기반 8섹션 자동 설계, Nano Banana 2.1 실사 생성, 자동 누끼·스튜디오 배경 합성, 860px PNG 저장 및 사방넷·플렉스지 일괄 엑셀 내보내기
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handlePublishNaver}
+            disabled={publishingNaver || !content}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#03C75A] text-white text-xs font-bold hover:bg-[#02b351] disabled:opacity-50 shadow-sm"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{publishingNaver ? "스마트스토어 등록 중..." : "네이버 스마트스토어 등록"}</span>
+          </button>
+          <button
+            onClick={() => setShowKeyInput((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+            <span>{apiKeyOverride ? "API 키 적용됨" : "Gemini 키 설정"}</span>
+          </button>
+          <button
+            onClick={handleDownloadPng}
+            disabled={exportingPng || !builderState}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-600 text-white text-xs font-semibold hover:bg-teal-700 disabled:opacity-50 shadow-sm"
+          >
+            <ImageDown className="w-4 h-4" />
+            <span>{exportingPng ? "PNG 렌더링 중..." : "860px PNG 저장"}</span>
+          </button>
+          <a
+            href={api.getExcelExportUrl("SABANGNET")}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-sm"
+          >
+            <Download className="w-4 h-4" /> 사방넷 엑셀
+          </a>
+          <a
+            href={api.getExcelExportUrl("FLEXG")}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 shadow-sm"
+          >
+            <Download className="w-4 h-4" /> 플렉스지 엑셀
+          </a>
+        </div>
+      </div>
+
+      {/* Optional Gemini API Key Override Bar */}
+      {showKeyInput && (
+        <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="flex-1">
+            <div className="text-xs font-bold text-amber-900 mb-1">
+              Gemini API 키 오버라이드 (선택 — 비워두면 서버 .env 키를 자동 사용합니다)
+            </div>
+            <input
+              type="password"
+              value={apiKeyOverride}
+              onChange={(e) => handleSaveApiKey(e.target.value)}
+              placeholder="AIza... (실사 생성·웹서치에 사용할 Google AI Studio API 키)"
+              className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs"
+            />
+          </div>
+          <button
+            onClick={() => setShowKeyInput(false)}
+            className="px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+          >
+            닫기
+          </button>
+        </div>
+      )}
+
+      {/* Product Selector, Tone & One-Click Automation Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+          <select
+            value={selectedId}
+            onChange={(e) => setSelectedId(e.target.value)}
+            className="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium flex-1"
+          >
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                [{p.supplier_name}] {p.product_name} (단품 {p.hook_option_price.toLocaleString()}원 / 1+1 {p.main_option_price.toLocaleString()}원)
+              </option>
+            ))}
+          </select>
+
+          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+            {(
+              [
+                { id: "brand", label: "단독 브랜드" },
+                { id: "premium", label: "프리미엄 선물" },
+                { id: "deal", label: "1+1 특가" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setTone(t.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  tone === t.id
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+          <button
+            onClick={() => handleGenerate(false)}
+            disabled={generating || !selectedId}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>{generating ? "8섹션 자동 구성 중..." : "8섹션 AI 자동 구성"}</span>
+          </button>
+
+          <button
+            onClick={() => handleComposeCutout("process")}
+            disabled={compositing || !selectedId || !builderState}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100 disabled:opacity-50"
+          >
+            <Scissors className="w-4 h-4" />
+            <span>{compositing ? "누끼·배경 합성 중..." : "여백제거 · 누끼 배경합성"}</span>
+          </button>
+
+          <button
+            onClick={handleBatchGenerateImages}
+            disabled={batchGenerating || !selectedId || !builderState}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 disabled:opacity-50"
+          >
+            <Wand2 className="w-4 h-4" />
+            <span>{batchGenerating ? "실사 일괄 생성 중..." : "빈 섹션 실사 일괄 생성"}</span>
+          </button>
+
+          <button
+            onClick={() => handleGenerate(true)}
+            disabled={generating || !selectedId}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50 ml-auto"
+          >
+            <Send className="w-4 h-4" />
+            <span>SNS 웹훅 발행</span>
+          </button>
+        </div>
+      </div>
+
+      {naverPublishResult && (
+        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="font-bold">네이버 스마트스토어 등록 완료</span> · 원상품번호{" "}
+            <span className="font-mono font-bold">{naverPublishResult.origin_product_no}</span> ·
+            카테고리 <span className="font-semibold">{naverPublishResult.category_name}</span> ·
+            이미지 {naverPublishResult.uploaded_images_count}장 CDN 반영
+          </div>
+          {naverPublishResult.seller_center_url && (
+            <a
+              href={naverPublishResult.seller_center_url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
+            >
+              <span>스마트스토어 센터에서 확인</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+      )}
+      {notice && (
+        <div className="px-4 py-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-semibold">
+          {notice}
+        </div>
+      )}
+      {errorMsg && (
+        <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+          {errorMsg}
+        </div>
+      )}
+
+      {content ? (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          {/* Left 8 Cols: Preview & 8-Section Interactive Editor */}
+          <div className="xl:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+              <div className="flex items-center gap-1.5 bg-slate-200/70 p-1 rounded-xl">
+                <button
+                  onClick={() => setActiveTab("preview")}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    activeTab === "preview"
+                      ? "bg-white text-blue-700 shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <LayoutTemplate className="w-3.5 h-3.5" />
+                  <span>860px 미리보기</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab("sections")}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    activeTab === "sections"
+                      ? "bg-white text-blue-700 shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>8섹션 구조 · 실사 편집 ({activeSecCount}/8)</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {activeTab === "preview" && (
+                  <button
+                    onClick={() => {
+                      const next = !previewExpanded;
+                      setPreviewExpanded(next);
+                      if (next) setTimeout(measureIframeHeight, 60);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-50"
+                  >
+                    {previewExpanded ? (
+                      <>
+                        <Minimize2 className="w-3.5 h-3.5" /> 카드 높이 맞추기
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="w-3.5 h-3.5" /> 전체 펼치기
+                      </>
+                    )}
+                  </button>
+                )}
+                {activeTab === "sections" && builderState && (
+                  <button
+                    onClick={() => handleSaveBuilder()}
+                    disabled={savingBuilder}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingBuilder ? "저장 중..." : "편집 저장 · HTML 반영"}</span>
+                  </button>
+                )}
+                <button
+                  onClick={handleCopyHtml}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-50"
+                >
+                  <Copy className="w-3.5 h-3.5" /> HTML 복사
+                </button>
+              </div>
+            </div>
+
+            {activeTab === "preview" ? (
+              <iframe
+                ref={iframeRef}
+                title="8-Section Detail Page Preview"
+                srcDoc={content.detail_html}
+                onLoad={measureIframeHeight}
+                style={previewExpanded ? { height: `${iframeAutoHeight}px` } : undefined}
+                className={
+                  previewExpanded
+                    ? "w-full border-0 bg-slate-50"
+                    : "w-full flex-1 min-h-[1080px] border-0 bg-slate-50"
+                }
+              />
+            ) : builderState ? (
+              <div className="p-5 space-y-4 flex-1 min-h-[1080px] overflow-y-auto bg-slate-50/40">
+                {/* SEO Title Edit */}
+                <div className="bg-white rounded-xl border border-slate-200 p-4">
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    SEO 최적화 상품명 (스마트스토어 · 쿠팡 · 사방넷 전송용)
+                  </label>
+                  <input
+                    type="text"
+                    value={builderState.seo_title || ""}
+                    onChange={(e) =>
+                      setBuilderState({ ...builderState, seo_title: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-semibold text-slate-900"
+                  />
+                </div>
+
+                {/* 8 Section Cards */}
+                {builderState.sectionOrder.map((key, idx) => {
+                  const sec = builderState.sections[key];
+                  const meta = sectionMeta[key] || FALLBACK_SECTION_META[key];
+                  if (!sec || !meta) return null;
+                  const imgSrc =
+                    sec.imageMode === "none"
+                      ? ""
+                      : sec.generatedImage ||
+                        (key === "hero"
+                          ? builderState.cutout_image || builderState.hero_source_image || ""
+                          : "");
+                  const isBusy = generatingSec === key;
+
+                  return (
+                    <div
+                      key={key}
+                      className={`rounded-xl border p-4 space-y-3 transition-opacity ${
+                        sec.enabled
+                          ? "bg-white border-slate-200 shadow-2xs"
+                          : "bg-slate-50 border-dashed border-slate-300 opacity-60"
+                      }`}
+                    >
+                      {/* Section Card Header */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-mono text-[11px] font-bold">
+                            0{idx + 1}
+                          </span>
+                          <span className="font-bold text-sm text-slate-900">{meta.name}</span>
+                          <span className="text-[11px] text-slate-400">· {meta.photoRole}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => moveSection(key, -1)}
+                            disabled={idx === 0}
+                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 disabled:opacity-30"
+                            title="위로 이동"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => moveSection(key, 1)}
+                            disabled={idx === builderState.sectionOrder.length - 1}
+                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 disabled:opacity-30"
+                            title="아래로 이동"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <label className="inline-flex items-center gap-1.5 ml-2 text-xs font-semibold text-slate-600 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(sec.enabled)}
+                              onChange={(e) => toggleSection(key, e.target.checked)}
+                              className="rounded border-slate-300 text-blue-600"
+                            />
+                            표시
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Key Copy Inputs */}
+                      <div className="grid grid-cols-1 gap-2">
+                        {sec.title !== undefined && (
+                          <input
+                            type="text"
+                            value={sec.title || ""}
+                            onChange={(e) => updateSectionField(key, "title", e.target.value)}
+                            placeholder="섹션 헤드라인"
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-900"
+                          />
+                        )}
+                        {sec.subtitle !== undefined && (
+                          <textarea
+                            rows={2}
+                            value={sec.subtitle || ""}
+                            onChange={(e) => updateSectionField(key, "subtitle", e.target.value)}
+                            placeholder="서브 카피"
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700"
+                          />
+                        )}
+                        {sec.mdComment !== undefined && (
+                          <textarea
+                            rows={2}
+                            value={sec.mdComment || ""}
+                            onChange={(e) => updateSectionField(key, "mdComment", e.target.value)}
+                            placeholder="MD 감성 코멘트 (손글씨체 노출)"
+                            className="w-full px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50/30 text-xs text-slate-700"
+                          />
+                        )}
+                        {sec.solution !== undefined && (
+                          <textarea
+                            rows={2}
+                            value={sec.solution || ""}
+                            onChange={(e) => updateSectionField(key, "solution", e.target.value)}
+                            placeholder="해결 제안 카피"
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700"
+                          />
+                        )}
+                        {sec.body !== undefined && (
+                          <textarea
+                            rows={2}
+                            value={sec.body || ""}
+                            onChange={(e) => updateSectionField(key, "body", e.target.value)}
+                            placeholder="상세 스토리 본문"
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700"
+                          />
+                        )}
+                      </div>
+
+                      {/* Per-Section Real Photo Control Bar (Ported from Ruah Studio) */}
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {imgSrc ? (
+                              <img
+                                src={imgSrc}
+                                alt={meta.name}
+                                className="w-16 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-16 h-12 rounded-lg bg-slate-200/70 flex items-center justify-center text-slate-400 shrink-0">
+                                <Camera className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-800">
+                                {meta.photoRole} (텍스트 없는 순수 실사)
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {imgSrc
+                                  ? `배치됨 · ${imgSrc}`
+                                  : "미생성 — 아래 프롬프트로 860px 실사 이미지 생성"}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <select
+                              value={sec.aspectRatio || meta.defaultRatio}
+                              onChange={(e) =>
+                                updateSectionField(key, "aspectRatio", e.target.value)
+                              }
+                              className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold"
+                            >
+                              {Object.entries(aspectSpecs).map(([rk, rv]) => (
+                                <option key={rk} value={rk}>
+                                  {rv.label}
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              onClick={() => handleGenerateSectionPhoto(key, false)}
+                              disabled={isBusy}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 text-white text-[11px] font-semibold hover:bg-teal-700 disabled:opacity-50"
+                            >
+                              <Camera className="w-3.5 h-3.5" />
+                              <span>{isBusy ? "생성 중..." : imgSrc ? "실사 재생성" : "실사 생성"}</span>
+                            </button>
+
+                            <button
+                              onClick={() => handleComposeCutout(key)}
+                              disabled={compositing}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold hover:bg-emerald-100 disabled:opacity-50"
+                              title="원본 상품 사진 여백 제거 + 누끼 배경 합성"
+                            >
+                              <Scissors className="w-3 h-3" />
+                              <span>누끼합성</span>
+                            </button>
+
+                            {imgSrc && (
+                              <button
+                                onClick={() => hideSectionImage(key)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 bg-white text-slate-500 hover:text-rose-600 text-[11px] font-semibold"
+                              >
+                                <EyeOff className="w-3 h-3" />
+                                <span>숨김</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={sec.imagePrompt || ""}
+                          onChange={(e) => updateSectionField(key, "imagePrompt", e.target.value)}
+                          placeholder="생성할 실사 사진 장면 묘사 (배경, 조명, 모델 착용 모습 등)"
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-600"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Right 4 Cols: AI Insight + 15s Shortform Script + Card News */}
+          <div className="xl:col-span-4 space-y-5">
+            {builderState?.insight && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-sm text-slate-900">
+                    AI 웹서치 · 8섹션 기획 인사이트
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                    {builderState.insight.engineMode || "8STEP"}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="text-xs font-bold text-slate-800">
+                    {builderState.insight.certTitle}
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {builderState.insight.certBody}
+                  </p>
+                </div>
+                {builderState.insight.keywords?.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {builderState.insight.keywords.map((kw, i) => (
+                      <span
+                        key={i}
+                        className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold"
+                      >
+                        #{kw}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {builderState.insight.sources?.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {builderState.insight.sources.map((src, i) => (
+                      <a
+                        key={i}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-teal-700 hover:border-teal-400 max-w-[200px] truncate"
+                      >
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{src.title}</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <div className="flex items-center gap-2 font-bold text-sm text-slate-900 mb-3">
+                <Film className="w-4 h-4 text-indigo-600" />
+                <span>15초 숏폼 대본 (릴스 · 쇼츠 · 틱톡)</span>
+              </div>
+              <div className="space-y-3 text-xs">
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
+                  <div className="font-bold text-rose-800 mb-1">HOOK (0~3초)</div>
+                  <p className="text-slate-800">{content.shortform_script.hook_0_3s}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                  <div className="font-bold text-blue-800 mb-1">BODY (3~12초)</div>
+                  <p className="text-slate-800">{content.shortform_script.body_3_12s}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <div className="font-bold text-emerald-800 mb-1">CTA (12~15초)</div>
+                  <p className="text-slate-800">{content.shortform_script.cta_12_15s}</p>
+                </div>
+                <div className="pt-1">
+                  <div className="font-bold text-slate-700 mb-1">장면별 촬영·편집 가이드</div>
+                  <ul className="list-disc pl-4 space-y-1 text-slate-600">
+                    {content.shortform_script.visual_cues.map((cue, idx) => (
+                      <li key={idx}>{cue}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {content.shortform_script.hashtags.map((tag, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <h3 className="font-bold text-sm text-slate-900 mb-3">
+                카드뉴스 슬라이드 ({content.card_news.length}장)
+              </h3>
+              <div className="space-y-2.5">
+                {content.card_news.map((slide) => (
+                  <div
+                    key={slide.slide_no}
+                    className="p-3 rounded-xl border border-slate-200 bg-slate-50"
+                  >
+                    <div className="text-[11px] font-bold text-blue-600">
+                      SLIDE 0{slide.slide_no}
+                    </div>
+                    <div className="font-bold text-xs text-slate-900 mt-0.5">
+                      {slide.headline}
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">{slide.body}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500">
+          <Sparkles className="w-8 h-8 text-blue-500 mx-auto mb-3" />
+          <p className="font-semibold text-slate-800">
+            아직 생성된 8섹션 상세페이지가 없습니다.
+          </p>
+          <p className="text-xs mt-1">
+            상단의 [8섹션 AI 자동 구성] 버튼을 눌러 860px 상세페이지와 15초 숏폼 대본을 즉시 생성해 보세요.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
