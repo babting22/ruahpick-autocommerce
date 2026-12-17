@@ -246,3 +246,37 @@ def reprice_on_cost_change(
     db.commit()
     db.refresh(product)
     return {"product": _serialize_product(product), "lock_result": lock.to_dict()}
+
+
+@router.delete("/{product_id}")
+def delete_product(product_id: str, db: Session = Depends(get_db)) -> dict:
+    """Delete a product from the master list (archives as EXPIRED if referenced by orders)."""
+    from app.db.models import Order, ProductContent
+
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    has_orders = db.query(Order).filter(Order.product_id == product.id).first() is not None
+    if has_orders:
+        product.status = "EXPIRED"
+        db.commit()
+        return {"deleted": False, "archived": True, "product_id": product_id}
+
+    db.query(AlertLog).filter(AlertLog.product_id == product.id).update(
+        {AlertLog.product_id: None}, synchronize_session=False
+    )
+    db.query(ProductContent).filter(ProductContent.product_id == product.id).delete(
+        synchronize_session=False
+    )
+    db.delete(product)
+    db.commit()
+    return {"deleted": True, "archived": False, "product_id": product_id}
+
+
+@router.post("/cleanup-non-active")
+def cleanup_non_active_products(db: Session = Depends(get_db)) -> dict:
+    """Delete all non-ACTIVE products (keeping only currently selling items)."""
+    from app.engines.order_inventory_worker import expire_unapproved_midnight_products
+
+    return expire_unapproved_midnight_products(db)

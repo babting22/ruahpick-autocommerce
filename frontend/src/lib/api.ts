@@ -269,6 +269,14 @@ export const api = {
         auto_apply: true,
       }),
     }),
+  deleteProduct: (productId: string) =>
+    apiFetch<any>(`/api/products/${productId}`, {
+      method: "DELETE",
+    }),
+  cleanupNonActiveProducts: () =>
+    apiFetch<any>("/api/products/cleanup-non-active", {
+      method: "POST",
+    }),
 
   getContent: (productId: string) =>
     apiFetch<ProductContentData>(`/api/contents/${productId}`),

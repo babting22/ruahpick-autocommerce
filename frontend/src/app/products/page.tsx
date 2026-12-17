@@ -12,6 +12,7 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { api, formatKRW, ProductItem, SourcingScheduleStatus } from "@/lib/api";
 
@@ -112,6 +113,16 @@ export default function ProductsPage() {
     status: "ACTIVE" | "HALTED" | "PENDING"
   ) => {
     await api.updateProductStatus(productId, status);
+    await loadProducts();
+  };
+
+  const handleDeleteProduct = async (product: ProductItem) => {
+    await api.deleteProduct(product.id);
+    await loadProducts();
+  };
+
+  const handleCleanupNonActive = async () => {
+    await api.cleanupNonActiveProducts();
     await loadProducts();
   };
 
@@ -366,13 +377,22 @@ export default function ProductsPage() {
 
       {/* Master Product Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="font-bold text-base text-slate-900">
-            마스터 상품 목록 ({products.length}건)
-          </h2>
-          <span className="text-xs text-slate-500">
-            클릭 한 번으로 판매 승인 · 중지 · 공급가 변동 락 테스트 가능
-          </span>
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-base text-slate-900">
+              마스터 상품 목록 ({products.length}건)
+            </h2>
+            <span className="text-xs text-slate-500">
+              매일 자정(00:00) 소싱 전 판매중(ACTIVE) 외 목록은 자동 삭제됩니다
+            </span>
+          </div>
+          <button
+            onClick={handleCleanupNonActive}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>판매중 외 목록 즉시 정리</span>
+          </button>
         </div>
 
         <div className="overflow-x-auto">
@@ -409,6 +429,7 @@ export default function ProductsPage() {
                     typeof specsObj["시중기준가"] === "number"
                       ? specsObj["시중기준가"]
                       : null;
+                  const naverProductNo = specsObj["스마트스토어원상품번호"];
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3 max-w-xs">
@@ -419,8 +440,13 @@ export default function ProductsPage() {
                           {p.supplier_name} ({p.supplier_product_code}) · {p.category}
                           {p.kc_cert_number ? ` · KC: ${p.kc_cert_number}` : ""}
                         </div>
-                        {(sellerCount !== null || marketBenchmark !== null) && (
+                        {(naverProductNo || sellerCount !== null || marketBenchmark !== null) && (
                           <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {naverProductNo && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#03C75A]/15 text-[#029945] border border-[#03C75A]/30 text-[10px] font-bold">
+                                스마트스토어 판매중 (#{naverProductNo})
+                              </span>
+                            )}
                             {sellerCount !== null && (
                               <span
                                 className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
@@ -498,6 +524,13 @@ export default function ProductsPage() {
                             className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-semibold hover:bg-amber-200 inline-flex items-center gap-1"
                           >
                             <ShieldAlert className="w-3 h-3" /> 원가급등 테스트
+                          </button>
+                          <button
+                            onClick={() => handleDeleteProduct(p)}
+                            title="목록에서 삭제"
+                            className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 inline-flex items-center"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>

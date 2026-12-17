@@ -166,30 +166,50 @@ def sync_tracking_and_ship(
 def expire_unapproved_midnight_products(
     db: Session,
 ) -> dict[str, Any]:
-    """Midnight (00:00 KST) lifecycle: Expire unapproved (PENDING) products from previous days.
+    """Pre-sourcing 00:00 KST cleanup: keep ONLY currently selling (ACTIVE) products.
 
-    Any candidate product that was sourced on a previous day and never approved (remained PENDING)
-    is marked EXPIRED so the dashboard remains clean.
+    Deletes every non-ACTIVE product (PENDING, HALTED, OUT_OF_STOCK, EXPIRED) cleanly
+    before the new midnight sourcing engine runs. Items linked to historical orders are
+    archived as EXPIRED (hidden from product list) so settlement history stays intact.
     """
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timedelta, timezone
+    from app.db.models import ProductContent
+
     kst_now = datetime.now(timezone.utc) + timedelta(hours=9)
     kst_today_midnight = kst_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    # Convert back to UTC for DB timestamp comparison
-    utc_today_midnight = kst_today_midnight - timedelta(hours=9)
 
-    # Find pending products created before today's KST midnight
-    expired_query = db.query(Product).filter(
-        Product.status == "PENDING",
-        Product.created_at < utc_today_midnight,
-    )
-    expired_count = expired_query.count()
-    expired_query.update({Product.status: "EXPIRED"}, synchronize_session=False)
+    non_active = db.query(Product).filter(Product.status != "ACTIVE").all()
+    order_linked_ids = {
+        row[0]
+        for row in db.query(Order.product_id).filter(Order.product_id.isnot(None)).distinct().all()
+    }
+
+    deleted_count = 0
+    archived_count = 0
+
+    for prod in non_active:
+        if prod.id in order_linked_ids:
+            if prod.status != "EXPIRED":
+                prod.status = "EXPIRED"
+                archived_count += 1
+        else:
+            db.query(AlertLog).filter(AlertLog.product_id == prod.id).update(
+                {AlertLog.product_id: None}, synchronize_session=False
+            )
+            db.query(ProductContent).filter(ProductContent.product_id == prod.id).delete(
+                synchronize_session=False
+            )
+            db.delete(prod)
+            deleted_count += 1
+
     db.commit()
 
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "kst_midnight": kst_today_midnight.isoformat(),
-        "expired_count": expired_count,
+        "deleted_count": deleted_count,
+        "archived_count": archived_count,
+        "expired_count": deleted_count + archived_count,
     }
 
 
