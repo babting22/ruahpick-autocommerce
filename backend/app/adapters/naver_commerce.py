@@ -420,7 +420,7 @@ class NaverCommerceClient:
             (["수납함", "정리함", "우산꽂이"], ["수납함", "정리함", "우산꽂이"]),
             (["청소기", "물걸레", "밀대"], ["물걸레청소기", "밀대", "청소기"]),
             (["키링", "열쇠고리"], ["키링", "열쇠고리"]),
-            (["향수공병", "디퓨져", "디퓨저", "아로마", "공병"], ["아로마방향제/디퓨저", "공병", "디퓨저"]),
+            (["향수공병", "공병"], ["화장품소품", "뷰티소품", "기타생활잡화"]),
             (["전구", "할로겐", "램프"], ["전구", "할로겐", "램프"]),
             (["줄조명", "가랜드", "스트링"], ["LED모듈", "무드등", "인테리어조명"]),
         ]
@@ -609,19 +609,16 @@ class NaverCommerceClient:
 
         total_uploaded_images = len(gallery_cdn_urls) + len(slice_cdn_urls)
 
-        # 3. Build 1+1 option combinations respecting Naver's strict -50% ~ +50% option price rule
-        # Setting salePrice = 1+1 bundle price guarantees:
-        #   - Option 1 (단품 1개): negative diff (hook - main) is always within -50% when bundle_discount >= 0
-        #   - Option 2 (1+1 세트): 0원 base option (satisfies Naver's requirement for at least one 0원 option)
-        hook_price = max(100, int(product.hook_option_price or 10000))
-        main_price = max(hook_price, int(product.main_option_price or hook_price * 2))
-        max_neg = -int(main_price * 0.5)
-        single_diff = max(max_neg, hook_price - main_price)
-        # Round to 10-won unit (Naver Commerce requires 10원 multiples)
-        single_diff = int(round(single_diff / 10) * 10)
-        if single_diff < max_neg:
-            single_diff = int((max_neg // 10) * 10) + 10
-        base_sale_price = int(round(main_price / 10) * 10)
+        # 3. Lead with the LOW single-item price (낱개 가격 우선 노출 -> 클릭률 극대화)
+        #    and offer 1+1 bundle via BOTH:
+        #    (a) supplementProductInfo (추가상품: 동일 상품 1개 추가, 네이버 옵션 +50% 제한 없음)
+        #    (b) customerBenefit.multiPurchaseDiscountPolicy (2개 이상 구매 시 즉시할인 공식 배지)
+        hook_price = int(round(max(100, int(product.hook_option_price or 10000)) / 10) * 10)
+        main_price = int(round(max(hook_price, int(product.main_option_price or hook_price * 2)) / 10) * 10)
+        bundle_discount = max(0, (hook_price * 2) - main_price)
+        bundle_discount = int(round(bundle_discount / 10) * 10)
+        addon_price = max(100, main_price - hook_price)
+        addon_price = int(round(addon_price / 10) * 10)
         stock_qty = max(10, int(product.stock_qty or 100))
 
         option_info = {
@@ -633,18 +630,41 @@ class NaverCommerceClient:
                 {
                     "optionName1": "단품 1개 (무료배송)",
                     "stockQuantity": stock_qty,
-                    "price": single_diff,
-                    "usable": True,
-                },
-                {
-                    "optionName1": "1+1 합배송 세트 (즉시할인)",
-                    "stockQuantity": stock_qty,
                     "price": 0,
                     "usable": True,
                 },
             ],
             "useStockManagement": True,
         }
+
+        addon_label = (
+            f"동일 상품 1개 추가 (1+1 합배송 {bundle_discount:,}원 할인)"
+            if bundle_discount > 0
+            else "동일 상품 1개 추가 (1+1 합배송)"
+        )
+        supplement_info = {
+            "sortType": "CREATE",
+            "supplementProducts": [
+                {
+                    "groupName": "1+1 추가 구매 (합배송 특가)",
+                    "name": addon_label[:50],
+                    "price": addon_price,
+                    "stockQuantity": stock_qty,
+                    "usable": True,
+                }
+            ],
+        }
+
+        customer_benefit: dict[str, Any] = {}
+        if bundle_discount >= 100:
+            customer_benefit["multiPurchaseDiscountPolicy"] = {
+                "discountMethod": {
+                    "value": bundle_discount,
+                    "unitType": "WON",
+                },
+                "orderValue": 2,
+                "orderValueUnitType": "COUNT",
+            }
 
         clean_title = _clean_smartstore_title(content.seo_title or product.product_name)
 
@@ -659,8 +679,8 @@ class NaverCommerceClient:
                     "representativeImage": {"url": rep_cdn_url},
                     "optionalImages": optional_images,
                 },
-                "salePrice": base_sale_price,
-                "stockQuantity": stock_qty * 2,
+                "salePrice": hook_price,
+                "stockQuantity": stock_qty,
                 "deliveryInfo": {
                     "deliveryType": "DELIVERY",
                     "deliveryAttributeType": "NORMAL",
@@ -691,6 +711,7 @@ class NaverCommerceClient:
                         "plural": False,
                     },
                     "optionInfo": option_info,
+                    "supplementProductInfo": supplement_info,
                     "minorPurchasable": True,
                     "certificationTargetExcludeContent": {
                         "kcCertifiedProductExclusionYn": "TRUE",
@@ -713,6 +734,7 @@ class NaverCommerceClient:
                         },
                     },
                 },
+                **({"customerBenefit": customer_benefit} if customer_benefit else {}),
             },
             "smartstoreChannelProduct": {
                 "channelProductName": clean_title,
@@ -748,8 +770,10 @@ class NaverCommerceClient:
             "product_title": clean_title,
             "leaf_category_id": cat_info["id"],
             "category_name": cat_info["wholeCategoryName"],
-            "sale_price": base_sale_price + single_diff,
-            "bundle_option_price": base_sale_price,
+            "sale_price": hook_price,
+            "addon_1plus1_price": addon_price,
+            "bundle_option_price": hook_price + addon_price,
+            "multi_purchase_discount": bundle_discount,
             "uploaded_images_count": total_uploaded_images,
             "representative_cdn_url": rep_cdn_url,
             "shipping_address": addr["shippingAddressName"],
