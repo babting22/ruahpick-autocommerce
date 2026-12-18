@@ -246,8 +246,9 @@ def _query_enuri_live(
     product_count = int(pc_matches[0][0] or pc_matches[0][1]) if pc_matches else 0
 
     items = _parse_enuri_item_list(body)
-    ref_tokens = _extract_tokens(full_product_name or search_kw)[:5]
-    # Detect specific alphanumeric model tokens (e.g. D103, P3, X7, S200)
+    ref_tokens = _extract_tokens(full_product_name or search_kw)[:6]
+    ref_set = set(ref_tokens)
+    # Detect specific alphanumeric model tokens (e.g. D103, P3, X7, S200) or size/capacity tokens (2L, 56L, 90cm)
     model_tokens = [
         t for t in ref_tokens
         if re.search(r"[a-z]", t) and re.search(r"\d", t) and len(t) >= 2
@@ -272,15 +273,28 @@ def _query_enuri_live(
         nm_toks = _extract_tokens(nm)
         if not nm_toks or not ref_tokens:
             continue
+        nm_set = set(nm_toks)
 
-        # Exact model-code hit OR strong multi-token title overlap (>= 3 of top 5 tokens, or >= 75%)
+        # Exact model-code hit OR strong identical-product title similarity (high token overlap + Jaccard)
         model_hit = any(mt in nm_toks or any(mt in nt for nt in nm_toks) for mt in model_tokens)
         overlap = sum(
             1 for rt in ref_tokens
             if any(rt == nt or (len(rt) >= 2 and (rt in nt or nt in rt)) for nt in nm_toks)
         )
-        req_overlap = max(2, min(3, len(ref_tokens)))
-        is_identical = model_hit or (overlap >= req_overlap and (overlap / len(ref_tokens)) >= 0.60)
+        union_size = max(1, len(ref_set | nm_set))
+        jaccard = overlap / union_size
+        coverage = overlap / max(1, len(ref_tokens))
+
+        # Identical product criterion:
+        # - Exact model code match, OR
+        # - At least 4 overlapping tokens (copy-paste wholesale title), OR
+        # - High coverage (>= 65%) AND solid Jaccard similarity (>= 0.35)
+        is_identical = (
+            model_hit
+            or overlap >= 4
+            or (overlap >= 3 and coverage >= 0.65 and jaccard >= 0.35)
+            or (len(ref_tokens) <= 3 and overlap >= 2 and jaccard >= 0.45)
+        )
 
         if is_identical:
             matched_count += 1
@@ -288,13 +302,13 @@ def _query_enuri_live(
             if 1500 <= price_val <= 2_000_000:
                 matched_prices.append(price_val)
 
-    # Determine effective identical-product seller count:
-    # - If >= 55% of the page's top listings are identical matches AND broad productCount is larger,
-    #   the product is genuinely saturated across multiple pages -> reflect full productCount.
-    # - Otherwise use the exact identical-product seller sum (offerCount + single listings).
+    # Effective identical-product seller count:
+    # Page 1 itemListElement already contains up to 18~40 top matching listings with offerCounts.
+    # Only escalate to full productCount when nearly the entire page (>= 80% of >= 15 items) is
+    # literally copy-paste identical listings (e.g. sunflower mat 60곳, 3rd-gen diatomite mat 734곳).
     if items:
         match_ratio = matched_count / max(1, len(items))
-        if match_ratio >= 0.55 and product_count > matched_sellers:
+        if len(items) >= 15 and match_ratio >= 0.80 and product_count > matched_sellers:
             seller_count = product_count
         else:
             seller_count = matched_sellers
