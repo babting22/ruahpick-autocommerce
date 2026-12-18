@@ -134,8 +134,88 @@ def _extract_core_search_query(
     return raw[:24]
 
 
-def _query_enuri_live(search_kw: str, timeout: int = 8) -> dict[str, Any]:
-    """Query Enuri live Korean price comparison (aggregates SmartStore, Coupang, Gmarket, Auction, 11st, LotteON)."""
+def _extract_tokens(text: str) -> list[str]:
+    import re
+
+    cleaned = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", text or "")
+    stopwords = {
+        "도매매", "도매꾹", "무료배송", "생활용품", "생활", "용품", "가정용",
+        "추천", "인기", "특가", "할인", "신상", "국내", "국내산", "정품",
+        "선물", "포장", "겨울용", "보온용", "다용도", "프리미엄", "고급",
+        "가능한", "빠른", "건조", "쾌적함", "당일출고", "당일발송",
+    }
+    return [
+        t.lower()
+        for t in re.sub(r"[^\w\s가-힣]", " ", cleaned).split()
+        if len(t) >= 2 and t.lower() not in stopwords and not t.isdigit()
+    ]
+
+
+def _parse_enuri_item_list(body: str) -> list[dict[str, Any]]:
+    """Extract structured Schema.org itemListElement array embedded in Enuri SSR payload."""
+    import json
+
+    marker = '\\"itemListElement\\":['
+    start = body.find(marker)
+    escaped = True
+    if start == -1:
+        marker = '"itemListElement":['
+        start = body.find(marker)
+        escaped = False
+    if start == -1:
+        return []
+
+    arr_start = start + len(marker) - 1
+    # Balance brackets to locate end of JSON array safely
+    depth = 0
+    in_str = False
+    end = -1
+    i = arr_start
+    limit = min(len(body), arr_start + 120_000)
+    while i < limit:
+        ch = body[i]
+        if escaped and ch == "\\" and i + 1 < limit and body[i + 1] == '"':
+            in_str = not in_str
+            i += 2
+            continue
+        if not escaped and ch == '"' and (i == 0 or body[i - 1] != "\\"):
+            in_str = not in_str
+            i += 1
+            continue
+        if not in_str:
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+                if depth == 0:
+                    end = i + 1
+                    break
+        i += 1
+
+    if end == -1:
+        return []
+
+    raw_slice = body[arr_start:end]
+    if escaped:
+        raw_slice = raw_slice.replace('\\"', '"').replace("\\\\", "\\")
+    try:
+        parsed = json.loads(raw_slice)
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+def _query_enuri_live(
+    search_kw: str,
+    full_product_name: str = "",
+    timeout: int = 8,
+) -> dict[str, Any]:
+    """Query Enuri live Korean price comparison (SmartStore, Coupang, Gmarket, Auction, 11st, LotteON).
+
+    Distinguishes true identical-product sellers (via itemListElement title matching + AggregateOffer
+    offerCount) from broad category search totals so genuine <10 seller domestic items aren't drowned
+    out by unrelated brands, while copy-paste wholesale red-ocean items remain strictly blocked.
+    """
     import re
     import urllib.parse
     import urllib.request
@@ -162,26 +242,79 @@ def _query_enuri_live(search_kw: str, timeout: int = 8) -> dict[str, Any]:
         print(f"_query_enuri_live error ({search_kw}): {e}")
         return {"ok": False, "product_count": None, "seller_count": None, "prices": []}
 
-    # Exact total listings count across SmartStore / Coupang / open markets
     pc_matches = re.findall(r'\\"productCount\\":(\d+)|"productCount":(\d+)', body)
     product_count = int(pc_matches[0][0] or pc_matches[0][1]) if pc_matches else 0
 
-    offer_matches = re.findall(r'\\"offerCount\\":(\d+)|"offerCount":(\d+)', body)
-    offers = [int(a or b) for a, b in offer_matches[:15]]
-    max_offer = max(offers) if offers else 0
+    items = _parse_enuri_item_list(body)
+    ref_tokens = _extract_tokens(full_product_name or search_kw)[:5]
+    # Detect specific alphanumeric model tokens (e.g. D103, P3, X7, S200)
+    model_tokens = [
+        t for t in ref_tokens
+        if re.search(r"[a-z]", t) and re.search(r"\d", t) and len(t) >= 2
+    ]
 
-    raw_prices = re.findall(
-        r'\\"price\\"\s*:\s*(\d{4,7})|"price"\s*:\s*(\d{4,7})',
-        body,
-    )
-    prices: list[int] = []
-    for m1, m2 in raw_prices[:30]:
-        val = int(m1 or m2)
-        if 1500 <= val <= 2_000_000:
-            prices.append(val)
+    matched_sellers = 0
+    matched_count = 0
+    matched_prices: list[int] = []
+    all_item_prices: list[int] = []
 
-    # Effective market seller/listing count across integrated Korean malls
-    seller_count = max(product_count, max_offer)
+    for entry in items:
+        item = entry.get("item") if isinstance(entry, dict) else None
+        if not isinstance(item, dict):
+            continue
+        nm = str(item.get("name") or "")
+        offers = item.get("offers") if isinstance(item.get("offers"), dict) else {}
+        offer_cnt = max(1, int(offers.get("offerCount") or 1))
+        price_val = int(offers.get("lowPrice") or offers.get("price") or 0)
+        if 1500 <= price_val <= 2_000_000:
+            all_item_prices.append(price_val)
+
+        nm_toks = _extract_tokens(nm)
+        if not nm_toks or not ref_tokens:
+            continue
+
+        # Exact model-code hit OR strong multi-token title overlap (>= 3 of top 5 tokens, or >= 75%)
+        model_hit = any(mt in nm_toks or any(mt in nt for nt in nm_toks) for mt in model_tokens)
+        overlap = sum(
+            1 for rt in ref_tokens
+            if any(rt == nt or (len(rt) >= 2 and (rt in nt or nt in rt)) for nt in nm_toks)
+        )
+        req_overlap = max(2, min(3, len(ref_tokens)))
+        is_identical = model_hit or (overlap >= req_overlap and (overlap / len(ref_tokens)) >= 0.60)
+
+        if is_identical:
+            matched_count += 1
+            matched_sellers += offer_cnt
+            if 1500 <= price_val <= 2_000_000:
+                matched_prices.append(price_val)
+
+    # Determine effective identical-product seller count:
+    # - If >= 55% of the page's top listings are identical matches AND broad productCount is larger,
+    #   the product is genuinely saturated across multiple pages -> reflect full productCount.
+    # - Otherwise use the exact identical-product seller sum (offerCount + single listings).
+    if items:
+        match_ratio = matched_count / max(1, len(items))
+        if match_ratio >= 0.55 and product_count > matched_sellers:
+            seller_count = product_count
+        else:
+            seller_count = matched_sellers
+    else:
+        offer_matches = re.findall(r'\\"offerCount\\":(\d+)|"offerCount":(\d+)', body)
+        max_offer = max((int(a or b) for a, b in offer_matches[:15]), default=0)
+        seller_count = max(product_count, max_offer)
+
+    # Prefer prices from identical/near-identical items when >= 3 exist; else page prices
+    prices = matched_prices if len(matched_prices) >= 3 else all_item_prices
+    if not prices:
+        raw_prices = re.findall(
+            r'\\"price\\"\s*:\s*(\d{4,7})|"price"\s*:\s*(\d{4,7})',
+            body,
+        )
+        for m1, m2 in raw_prices[:30]:
+            val = int(m1 or m2)
+            if 1500 <= val <= 2_000_000:
+                prices.append(val)
+
     return {
         "ok": True,
         "product_count": product_count,
@@ -264,10 +397,10 @@ def query_market_price_intel(
     seller_count: int | None = None
 
     # 1. Enuri live multi-mall comparison (SmartStore + Coupang + Open Markets)
-    enuri = _query_enuri_live(q4)
+    enuri = _query_enuri_live(q4, full_product_name=product_name)
     # Anti-false-zero check: if overly verbose 4-word title yielded 0 listings, verify with 3 core words
     if enuri["ok"] and (enuri["seller_count"] or 0) == 0 and q3 and q3 != q4:
-        enuri_q3 = _query_enuri_live(q3)
+        enuri_q3 = _query_enuri_live(q3, full_product_name=product_name)
         if enuri_q3["ok"]:
             enuri = enuri_q3
             used_query = q3
