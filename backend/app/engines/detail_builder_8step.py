@@ -257,6 +257,34 @@ def _discover_existing_product_images(product_code: str) -> dict[str, str]:
     return found
 
 
+def _extract_real_color_options(product: Product) -> list[str]:
+    """Return ONLY real option/color labels explicitly defined in supplier specs.
+    Never invent placeholder colors (e.g. 화이트, 웜그레이) that do not exist on SmartStore.
+    """
+    specs = product.specs if isinstance(product.specs, dict) else {}
+    raw_opts: list[str] = []
+    for k, v in specs.items():
+        kl = str(k).lower().strip()
+        if any(tok in kl for tok in ("옵션", "색상", "컬러", "color", "option")) and not any(
+            skip in kl for skip in ("naver", "smartstore", "price", "할인", "수수료")
+        ):
+            if isinstance(v, list):
+                raw_opts.extend(str(item).strip() for item in v if str(item).strip())
+            elif isinstance(v, str) and v.strip():
+                parts = [p.strip() for p in re.split(r"[,/|·]+", v) if p.strip()]
+                raw_opts.extend(parts)
+
+    # Deduplicate and filter out meaningless generic strings
+    ignored = {"단품", "랜덤", "랜덤발송", "기본", "해당없음", "없음", "none", "null"}
+    cleaned: list[str] = []
+    for opt in raw_opts:
+        if len(opt) > 24 or opt.lower() in ignored:
+            continue
+        if opt not in cleaned:
+            cleaned.append(opt)
+    return cleaned[:6]
+
+
 def build_smart_8section_state(
     product: Product,
     tone: str = "brand",
@@ -270,6 +298,7 @@ def build_smart_8section_state(
 
     bundle_discount = max(0, (product.hook_option_price * 2) - product.main_option_price)
     cleaned_specs = sanitize_customer_specs(product.specs)
+    color_options = _extract_real_color_options(product)
     hero_url = (product.image_urls or [""])[0]
     disk_images = existing_images if existing_images is not None else _discover_existing_product_images(product.supplier_product_code)
 
@@ -287,7 +316,6 @@ def build_smart_8section_state(
             f"무거운 본품 향수병을 가방에 넣고 다닐 필요 없이, 파우치에 쏙 들어가는 슬림한 {clean_name}입니다. "
             "부드럽게 굴러가는 스테인리스 롤러볼과 두꺼운 유리 바디로 외출·여행 중에도 은은한 향기를 깔끔하게 덧바를 수 있어요 :)"
         )
-        color_options = ["투명 클리어", "갈색 앰버", "단품 1P (무료배송)", "1+1 합배송 특가"]
         pains = [
             "큰 본품 향수병은 무겁고 깨질까 봐 매일 파우치에 챙겨 다니기 부담스럽다",
             "스프레이형 공병은 주변에 향이 과하게 퍼지거나 뚜껑 틈새로 새기 쉽다",
@@ -295,11 +323,11 @@ def build_smart_8section_state(
         ]
         solution = (
             f"손목과 귀 뒤에 부드럽게 터치하는 정밀 롤러볼과 견고한 유리 바디를 담은 {clean_name}! "
-            f"단품 무료배송은 물론 1+1 합배송 {bundle_discount:,}원 즉시 할인으로 투명·갈색 옵션을 용도별로 소분해 보세요."
+            f"단품 무료배송은 물론 1+1 합배송 {bundle_discount:,}원 즉시 할인으로 데일리 향수와 아로마 오일을 용도별로 깔끔하게 소분해 보세요."
         )
         checkpoints = [
             {"icon": "spa", "color": "primary", "title": "부드러운 롤러볼 도포", "desc": "분사 날림 없이 원하는 부위에 은은하게 밀착"},
-            {"icon": "verified", "color": "secondary", "title": "두꺼운 유리 · 누수 방지", "desc": "빛 차단 앰버·클리어 유리와 밀폐 스크류 캡"},
+            {"icon": "verified", "color": "secondary", "title": "두꺼운 유리 · 누수 방지", "desc": "견고한 유리 바디와 밀폐 스크류 캡 마감"},
             {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 할인", "desc": f"합배송 {bundle_discount:,}원 즉시 절감"},
         ]
         quality_title = "매끄러운 메탈 롤러볼과 묵직한 프리미엄 유리 마감"
@@ -321,7 +349,7 @@ def build_smart_8section_state(
         ]
         reviews = [
             {"author": "김*지 님 · 1+1 구매", "quote": "본품 향수 들고 다니기 무거웠는데 롤러볼이라 주변 눈치 안 보고 살짝 바르기 너무 좋아요. 새지도 않고 깔끔합니다."},
-            {"author": "박*연 님 · 재구매 고객", "quote": "유리가 생각보다 두껍고 고급스러워요. 갈색 병에 아로마 오일, 투명 병에 데일리 향수 담아 쓰려고 추가 주문했습니다."},
+            {"author": "박*연 님 · 재구매 고객", "quote": "유리가 생각보다 두껍고 고급스러워요. 하나엔 아로마 오일, 하나엔 데일리 향수 담아 쓰려고 1+1 추가 주문했습니다."},
         ]
         faqs = [
             {"question": "향수나 오일을 어떻게 채워 넣나요?", "answer": "상단 롤러볼 헤드를 살짝 들어 올려 분리한 뒤 스포이드나 깔때기로 용액을 채우고 다시 꾹 눌러 결합해 주시면 됩니다."},
@@ -340,13 +368,13 @@ def build_smart_8section_state(
         }
     elif domain == "lighting_decor":
         is_bulb = bool(re.search(r"전구|할로겐|워머|램프", clean_name))
+        is_sensor = bool(re.search(r"센서|인체감응|야간등|무드등", clean_name)) and not is_bulb
         if is_bulb:
             seo_title = f"{clean_name} GU10 캔들워머 교체용 1+1 특가"
             md_comment = (
                 f"불을 붙이지 않고도 향초의 깊은 발향을 안전하게 이끌어내는 {clean_name}입니다. "
                 "넉넉한 3P 구성에 1+1 추가 할인까지 챙겨두시면 전구가 갑자기 나갔을 때도 걱정 없이 바로 교체할 수 있어요 :)"
             )
-            color_options = ["3P 1세트 (무료배송)", "1+1 총 6P 예비 특가", "GU10 35W 호환"]
             pains = [
                 "캔들워머 전구가 갑자기 나가면 마트에서 딱 맞는 GU10 35W 전구를 구하기 어렵다",
                 "저가형 불량 전구는 발열이 고르지 못해 캔들이 가운데만 파이는 터널링 현상이 생긴다",
@@ -387,13 +415,58 @@ def build_smart_8section_state(
                 {"question": "배송 중 파손되면 교환해 주시나요?", "answer": "네, 안전 완충 포장 후 발송하며 수령 시 파손이 확인되면 사진 접수 즉시 100% 무상 재발송해 드립니다."},
                 {"question": "1+1 할인은 어떻게 받나요?", "answer": f"단품({product.hook_option_price:,}원) 무료배송이며, 1+1 추가 구매 또는 2개 이상 주문 시 {bundle_discount:,}원이 즉시 할인됩니다."},
             ]
+        elif is_sensor:
+            seo_title = f"{clean_name} 무선 침실 현관 1+1 합배송 특가"
+            md_comment = (
+                f"어두운 밤 스위치를 더듬어 찾을 필요 없이, 움직임을 감지해 은은한 주황빛으로 켜지는 {clean_name}입니다. "
+                "충전식 무선 구조라 못질이나 배선 없이 현관·복도·침실 어디든 간편하게 붙여 사용할 수 있어요 :)"
+            )
+            pains = [
+                "한밤중에 화장실이나 주방에 갈 때 어두운 바닥에서 스위치를 찾느라 불편하고 위험하다",
+                "메인 천장등을 켜면 눈이 부셔 잠이 확 깨고, 가족이나 아이가 깰까 봐 조심스럽다",
+                "배선 공사가 필요한 조명은 설치가 복잡하고 전셋집·자취방 벽면에 시공하기 부담스럽다",
+            ]
+            solution = (
+                f"다가가면 자동으로 켜지고 지나가면 부드럽게 꺼지는 스마트 감지 설계의 {clean_name}! "
+                f"단품 무료배송은 물론 1+1 추가 구매 시 {bundle_discount:,}원 즉시 할인으로 현관과 침실 복도에 함께 설치해 보세요."
+            )
+            checkpoints = [
+                {"icon": "bolt", "color": "primary", "title": "스마트 인체감응 자동 점등", "desc": "어두운 환경에서 움직임을 감지해 자동 점등·소등"},
+                {"icon": "spa", "color": "secondary", "title": "눈부심 없는 은은한 주황빛", "desc": "한밤중에도 수면을 방해하지 않는 포근한 웜톤 무드"},
+                {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 할인", "desc": f"합배송 {bundle_discount:,}원 즉시 절감"},
+            ]
+            quality_title = "배선 없이 깔끔한 미니멀 바디와 부드러운 확산 렌즈"
+            quality_body = (
+                "눈에 직접 빛이 쏘이지 않도록 부드럽게 빛을 분산시키는 확산 커버와 컴팩트한 무선 바디를 적용했습니다. "
+                "USB 충전 방식으로 건전지 교체 번거로움을 줄이고, 옷장·신발장·침대 밑 어디든 깔끔하게 밀착됩니다."
+            )
+            process_title = "매일 밤 안심하고 켜는 3단계 출고 검수"
+            process_steps = [
+                {"step": "STEP 01", "title": "센서 감지 · 점등 테스트", "desc": "움직임 반응 속도와 자동 소등 동작 상태를 확인합니다."},
+                {"step": "STEP 02", "title": "충전 단자 · 외관 검수", "desc": "충전부 마감과 확산 커버 스크래치 여부를 꼼꼼히 점검합니다."},
+                {"step": "STEP 03", "title": "안전 완충 포장 출고", "desc": "파손 방지 포장으로 평일 기준 빠르고 안전하게 발송합니다."},
+            ]
+            usage_title = "집안 어두운 사각지대를 밝혀주는 활용 팁 3가지"
+            usage_tips = [
+                {"title": "침실 머리맡 · 화장실 이동 동선", "desc": "밤중 기상 시 메인 등을 켜지 않아도 발밑을 은은하게 비춰 안전하게 이동할 수 있습니다."},
+                {"title": "현관 · 신발장 · 드레스룸 내부", "desc": "어두운 옷장이나 현관에 부착해 두면 문을 여는 순간 환하게 켜져 편리합니다."},
+                {"title": "아기방 수유등 · 복도 야간등", "desc": "자극적이지 않은 따뜻한 주황빛으로 야간 수유나 아이방 취침등으로 활용하기 좋습니다."},
+            ]
+            reviews = [
+                {"author": "이*준 님 · 1+1 구매", "quote": "밤에 물 마시러 갈 때마다 현관등 켜기 눈부셨는데 복도에 붙여두니 자동으로 은은하게 켜져서 진짜 편해요!"},
+                {"author": "최*서 님 · 재구매 고객", "quote": "충전식이라 건전지 살 필요도 없고 빛 색감이 따뜻해서 인테리어 무드등처럼 예쁩니다. 옷장용으로 추가 구매했어요."},
+            ]
+            faqs = [
+                {"question": "벽에 못을 박지 않고도 설치할 수 있나요?", "answer": "네, 동봉된 부착용 패드·자석 브라켓 등을 활용해 벽면 손상 없이 현관·복도·옷장 어디든 1분 만에 간편 설치할 수 있습니다."},
+                {"question": "밝은 낮에도 계속 켜지나요?", "answer": "어두운 환경에서 움직임을 감지할 때 작동하도록 설계되어 불필요한 배터리 소모를 줄여 줍니다."},
+                {"question": "1+1 혜택은 어떻게 적용되나요?", "answer": f"단품({product.hook_option_price:,}원)도 무료배송이며, 1+1 추가 구매 또는 2개 이상 주문 시 {bundle_discount:,}원이 즉시 할인됩니다."},
+            ]
         else:
             seo_title = f"{clean_name} 감성 인테리어 1+1 합배송 특가"
             md_comment = (
                 f"콘센트 위치 고민 없이 건전지 하나로 침실·화장대·캠핑장 어디든 로맨틱하게 밝혀주는 {clean_name}입니다. "
                 "은은한 웜화이트 LED 불빛이 공간의 분위기를 단번에 포근하게 바꿔줘요 :)"
             )
-            color_options = ["웜화이트 감성 불빛", "단품 1P (무료배송)", "1+1 공간별 세트"]
             pains = [
                 "콘센트 선이 짧아 원하는 벽면·화장대·캠핑 텐트에 조명을 꾸미기 번거롭다",
                 "일반 차가운 형광등 아래에서는 방 분위기가 밋밋하고 휴식 느낌이 나지 않는다",
@@ -450,7 +523,6 @@ def build_smart_8section_state(
             f"사무실, 차 안, 거실 등 실내외 어디에서든 포근하게 체온을 지켜줄 {clean_name}을 소개해드려요! "
             "가볍고 부드러운 촉감에 흘러내림 걱정 없는 실용적인 구조로, 일할 때도 쉴 때도 두 손 자유롭게 편안한 하루를 보내실 수 있습니다 :)"
         )
-        color_options = ["체크그레이", "체크민트", "체크베이지", "체크블랙"]
         pains = [
             "일반 담요를 어깨에 걸치면 움직일 때마다 자꾸 바닥으로 흘러내려 번거롭다",
             "두꺼워 보이기만 하고 까슬거리거나 정전기가 심해 피부에 닿는 느낌이 불편하다",
@@ -507,7 +579,6 @@ def build_smart_8section_state(
             f"복잡한 설치 없이 꺼내자마자 바로 쓰는 실용 데일리 가전, {clean_name}입니다. "
             "조용하고 깔끔한 디자인으로 데스크·침실 어디에 두어도 인테리어를 해치지 않아요 :)"
         )
-        color_options = ["화이트", "웜그레이", "단품 1P", "1+1 세트"]
         pains = [
             "크기만 크고 소음이 거슬려서 사무실 책상이나 침대 옆에 두기 부담스럽다",
             "안전 인증 여부가 불명확한 저가형 제품은 오래 켜두기가 늘 불안하다",
@@ -566,7 +637,6 @@ def build_smart_8section_state(
                 f"샤워 후 젖은 발이 닿는 순간 뽀송하게! 물기 흡수력과 폭신한 쿠션감을 모두 잡은 {clean_name}입니다. "
                 "딱딱한 구형 규조토처럼 깨지거나 차갑지 않고, 샤워기로 쓱 헹구기만 하면 새것처럼 깔끔하게 관리할 수 있어요 :)"
             )
-            color_options = ["단품 1P (무료배송)", "1+1 욕실·현관 세트", "소프트 규조토 논슬립"]
             pains = [
                 "일반 천 발매트는 몇 번만 밟아도 축축하게 젖어 곰팡이와 꿉꿉한 냄새가 생긴다",
                 "딱딱한 하드 규조토는 겨울에 발이 시리고 부딪히면 깨지기 쉬워 사포질까지 번거롭다",
@@ -620,7 +690,6 @@ def build_smart_8section_state(
         else:
             seo_title = f"[무료배송] {clean_name} 1+1 합배송 특가"
             md_comment = f"매일 쓰는 생활용품일수록 편리함과 내구성이 중요하죠. 집안 곳곳을 쾌적하게 바꿔줄 {clean_name}을 합리적인 1+1 혜택으로 만나보세요 :)"
-            color_options = ["단품 1P (무료배송)", "1+1 합배송 특가", "데일리 모던"]
             pains = [
                 "가격만 보고 산 생활용품은 마감이 약해 며칠 쓰면 망가지거나 불편해진다",
                 "세척과 보관이 번거로워 오히려 집안일 스트레스가 늘어난다",
@@ -671,7 +740,6 @@ def build_smart_8section_state(
             f"매일 쓰는 소품일수록 디자인과 실용성 모두 타협할 수 없죠! "
             f"군더더기 없는 깔끔한 마감과 합리적인 혜택으로 준비한 {clean_name}, 일상의 작은 만족감을 더해 보세요 :)"
         )
-        color_options = ["기본 단품 (1P)", "1+1 합배송 세트", "데일리 뉴트럴"]
         pains = [
             "비슷해 보이는 저가 상품은 막상 받아보면 마감이 조잡해 금방 못 쓰게 된다",
             "실사용 사진과 다른 과장된 상세페이지 때문에 온라인 구매가 망설여진다",
@@ -943,7 +1011,8 @@ def build_8section_with_gemini(
             '  "certTitle": "핵심 품질·안전 요약 제목",',
             '  "certBody": "핵심 소구점 및 품질 요약 1~2문장",',
             '  "keywords": ["키워드1","키워드2","키워드3","키워드4","키워드5","키워드6"],',
-            '  "hero": {"eyebrow":"...","title":"2줄(\\n포함) 헤드라인","subtitle":"...","mdComment":"친근한 MD 추천 코멘트 2~3문장","colorOptions":["옵션1","옵션2","옵션3"],"imagePrompt":"..."},',
+            '  "hero": {"eyebrow":"...","title":"2줄(\\n포함) 헤드라인","subtitle":"...","mdComment":"친근한 MD 추천 코멘트 2~3문장","colorOptions":[],"imagePrompt":"..."},',
+            "주의: 실제 상품 스펙에 없는 가상 색상·옵션명(화이트, 웜그레이, 베이지 등)은 절대 지어내지 말고 colorOptions는 빈 배열 []로 두세요.",
             '  "problem": {"title":"...","pains":["고민1","고민2","고민3"],"solution":"...","imagePrompt":"..."},',
             '  "checkpoints": {"items":[{"icon":"verified","title":"...","desc":"..."},{"icon":"spa","title":"...","desc":"..."},{"icon":"local_shipping","title":"...","desc":"..."}],"imagePrompt":"..."},',
             '  "quality": {"title":"...","body":"...","imagePrompt":"초근접 소재·마감 매크로 실사 묘사"},',
@@ -1029,7 +1098,7 @@ def build_8section_with_gemini(
             continue
         sec = state["sections"][key]
         for field_name, field_val in incoming.items():
-            if field_name in ("generatedImage", "imageMode", "rows"):
+            if field_name in ("generatedImage", "imageMode", "rows", "colorOptions"):
                 continue
             if field_val is not None and field_val != "":
                 sec[field_name] = field_val
@@ -1510,7 +1579,10 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
                 else ""
             )
             md_comment = (b.get("mdComment") or "").strip()
-            color_opts = b.get("colorOptions") or []
+            real_opts = _extract_real_color_options(product)
+            raw_opts = b.get("colorOptions") or []
+            # Only render COLOR & OPTION when real options exist on the product (never fake defaults)
+            color_opts = [opt for opt in raw_opts if opt in real_opts] if real_opts else []
             editorial_block = ""
             if md_comment or color_opts:
                 swatches = "".join(
@@ -1520,7 +1592,7 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
       <div class="acs8-editorial">
         <div class="acs8-editorial-hd">COMMENT</div>
         <div class="acs8-handwriting">{_format_korean_prose(md_comment)}</div>
-        {f'<div class="acs8-color-hd">COLOR &amp; OPTION</div><div class="acs8-swatches">{swatches}</div>' if swatches else ''}
+        {f'<div class="acs8-color-hd">OPTION</div><div class="acs8-swatches">{swatches}</div>' if swatches else ''}
         <div class="acs8-editorial-title">{_esc(seo_title)}</div>
       </div>"""
 
