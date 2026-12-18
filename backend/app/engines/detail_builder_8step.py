@@ -208,9 +208,13 @@ def sanitize_customer_specs(specs: dict[str, Any] | None) -> dict[str, Any]:
 
 def _detect_product_domain(product_name: str, category: str) -> str:
     text = f"{product_name} {category}".lower()
+    if re.search(r"향수공병|향수병|공병|롤러볼|디퓨져|디퓨저|아로마|향수", text):
+        return "fragrance_beauty"
+    if re.search(r"줄조명|할로겐|전구|캔들|워머|무드등|센서등|야간등|램프|조명", text):
+        return "lighting_decor"
     if re.search(r"담요|망토|블랭킷|무릎담요|쿠션|방석|이불|패브릭|홈웨어|수면|잠옷|실내화|양말|장갑|목도리", text):
         return "homewear_fabric"
-    if re.search(r"가습기|무드등|조명|충전|usb|전기|히터|매트|온열|선풍기|블루투스|이어폰|거치대|디지털|가전", text):
+    if re.search(r"가습기|충전|usb|전기|히터|매트|온열|선풍기|블루투스|이어폰|거치대|디지털|가전", text):
         return "electronics"
     if re.search(r"키링|인형|파우치|가방|에코백|지갑|액세서리|오르골|선물|데코|소품", text):
         return "lifestyle_gift"
@@ -277,7 +281,170 @@ def build_smart_8section_state(
     base_keywords = list(dict.fromkeys([*tokens[:4], "무료배송", "1+1특가"]))[:6]
 
     # Category-specific copy & pure photorealistic scene prompts
-    if domain == "homewear_fabric":
+    if domain == "fragrance_beauty":
+        seo_title = f"{clean_name} 휴대용 리필 1+1 합배송 특가"
+        md_comment = (
+            f"무거운 본품 향수병을 가방에 넣고 다닐 필요 없이, 파우치에 쏙 들어가는 슬림한 {clean_name}입니다. "
+            "부드럽게 굴러가는 스테인리스 롤러볼과 두꺼운 유리 바디로 외출·여행 중에도 은은한 향기를 깔끔하게 덧바를 수 있어요 :)"
+        )
+        color_options = ["투명 클리어", "갈색 앰버", "단품 1P (무료배송)", "1+1 합배송 특가"]
+        pains = [
+            "큰 본품 향수병은 무겁고 깨질까 봐 매일 파우치에 챙겨 다니기 부담스럽다",
+            "스프레이형 공병은 주변에 향이 과하게 퍼지거나 뚜껑 틈새로 새기 쉽다",
+            "향수·오일·디퓨저 용액을 깔끔하게 소분해 두고 싶은데 믿을 만한 유리 공병을 찾기 어렵다",
+        ]
+        solution = (
+            f"손목과 귀 뒤에 부드럽게 터치하는 정밀 롤러볼과 견고한 유리 바디를 담은 {clean_name}! "
+            f"단품 무료배송은 물론 1+1 합배송 {bundle_discount:,}원 즉시 할인으로 투명·갈색 옵션을 용도별로 소분해 보세요."
+        )
+        checkpoints = [
+            {"icon": "spa", "color": "primary", "title": "부드러운 롤러볼 도포", "desc": "분사 날림 없이 원하는 부위에 은은하게 밀착"},
+            {"icon": "verified", "color": "secondary", "title": "두꺼운 유리 · 누수 방지", "desc": "빛 차단 앰버·클리어 유리와 밀폐 스크류 캡"},
+            {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 할인", "desc": f"합배송 {bundle_discount:,}원 즉시 절감"},
+        ]
+        quality_title = "매끄러운 메탈 롤러볼과 묵직한 프리미엄 유리 마감"
+        quality_body = (
+            "피부에 닿는 순간 부드럽게 구르는 스테인리스 롤러볼을 적용해 향수·아로마 오일이 뭉치지 않고 고르게 발립니다. "
+            "견고한 스크류 캡으로 파우치나 주머니 속에서도 샐 걱정 없이 휴대하기 좋습니다."
+        )
+        process_title = "깨지기 쉬운 유리 공병이니까, 3단계 안심 검수"
+        process_steps = [
+            {"step": "STEP 01", "title": "유리 바디·입구 정밀 검수", "desc": "미세 금이나 불량 마감 없는 깨끗한 유리 용기만 선별합니다."},
+            {"step": "STEP 02", "title": "롤러볼 회전·밀폐력 체크", "desc": "부드러운 볼 구름성과 캡 결합력을 꼼꼼히 확인합니다."},
+            {"step": "STEP 03", "title": "개별 에어캡 완충 출고", "desc": "배송 중 파손을 막는 이중 완충 포장으로 안전 발송합니다."},
+        ]
+        usage_title = "일상·여행 어디서나 유용한 스마트 활용법 3가지"
+        usage_tips = [
+            {"title": "데일리 파우치 · 외출용 미니 향수", "desc": "미팅이나 약속 전 손목·목선에 톡톡 가볍게 발라 은은한 잔향을 유지하세요."},
+            {"title": "아로마 오일 · 릴랙스 롤온", "desc": "라벤더·페퍼민트 등 에센셜 오일을 담아 업무 중 관자놀이나 손목에 활용하기 좋습니다."},
+            {"title": "기내 반입 · 여행용 소분 용기", "desc": "컴팩트한 사이즈로 여행 가방 부피를 줄이고 1+1으로 향별로 깔끔하게 나눠 챙기세요."},
+        ]
+        reviews = [
+            {"author": "김*지 님 · 1+1 구매", "quote": "본품 향수 들고 다니기 무거웠는데 롤러볼이라 주변 눈치 안 보고 살짝 바르기 너무 좋아요. 새지도 않고 깔끔합니다."},
+            {"author": "박*연 님 · 재구매 고객", "quote": "유리가 생각보다 두껍고 고급스러워요. 갈색 병에 아로마 오일, 투명 병에 데일리 향수 담아 쓰려고 추가 주문했습니다."},
+        ]
+        faqs = [
+            {"question": "향수나 오일을 어떻게 채워 넣나요?", "answer": "상단 롤러볼 헤드를 살짝 들어 올려 분리한 뒤 스포이드나 깔때기로 용액을 채우고 다시 꾹 눌러 결합해 주시면 됩니다."},
+            {"question": "배송 중 유리병이 파손되면 어떻게 되나요?", "answer": "이중 에어캡으로 안전하게 포장해 발송하며, 혹시 파손이 발생한 경우 사진 확인 후 100% 무상 재발송 또는 환불해 드립니다."},
+            {"question": "1+1 혜택은 어떻게 적용되나요?", "answer": f"단품({product.hook_option_price:,}원)도 무료배송이며, 1+1 추가 구매 또는 2개 이상 구매 시 {bundle_discount:,}원이 즉시 할인됩니다."},
+        ]
+        prompts = {
+            "hero": f"밝은 자연광이 드는 크림 트래버틴 화장대 트레이 위 투명·앰버 {clean_name} 에디토리얼 화보",
+            "problem": f"미니멀 카페 테이블 위 가죽 파우치 옆에 놓인 컴팩트한 {clean_name} 라이프스타일 컷",
+            "checkpoints": f"깨끗한 스튜디오 배경 위 정갈하게 배열된 {clean_name} 제품 컷",
+            "quality": f"뚜껑을 연 {clean_name}의 매끄러운 스테인리스 롤러볼과 두꺼운 유리 바디 초근접 매크로 사진",
+            "process": f"깔끔한 스튜디오 테이블 위 정갈하게 세팅된 {clean_name} 검수 연출 컷",
+            "usage": f"햇살 드는 창가에서 손목에 {clean_name}을 부드럽게 바르는 감성 뷰티 라이프스타일 컷",
+            "options_reviews": f"투명과 앰버 2종을 나란히 스타일링한 {clean_name} 1+1 세트 화보",
+            "delivery": f"안전하게 완충 포장된 {clean_name} 언박싱 스튜디오 컷",
+        }
+    elif domain == "lighting_decor":
+        is_bulb = bool(re.search(r"전구|할로겐|워머|램프", clean_name))
+        if is_bulb:
+            seo_title = f"{clean_name} GU10 캔들워머 교체용 1+1 특가"
+            md_comment = (
+                f"불을 붙이지 않고도 향초의 깊은 발향을 안전하게 이끌어내는 {clean_name}입니다. "
+                "넉넉한 3P 구성에 1+1 추가 할인까지 챙겨두시면 전구가 갑자기 나갔을 때도 걱정 없이 바로 교체할 수 있어요 :)"
+            )
+            color_options = ["3P 1세트 (무료배송)", "1+1 총 6P 예비 특가", "GU10 35W 호환"]
+            pains = [
+                "캔들워머 전구가 갑자기 나가면 마트에서 딱 맞는 GU10 35W 전구를 구하기 어렵다",
+                "저가형 불량 전구는 발열이 고르지 못해 캔들이 가운데만 파이는 터널링 현상이 생긴다",
+                "향초에 직접 불을 붙이면 그을음과 연기, 화재 위험 때문에 실내에서 켜두기 찝찝하다",
+            ]
+            solution = (
+                f"균일한 온열 발향과 선명한 웜톤 빛감을 선사하는 {clean_name}! "
+                f"3P 기본 세트 무료배송은 물론 1+1 추가 구매 시 {bundle_discount:,}원 즉시 할인으로 여유 있게 비축해 두세요."
+            )
+            checkpoints = [
+                {"icon": "bolt", "color": "primary", "title": "균일한 35W 온열 발향", "desc": "그을음·연기 없이 캔들 본연의 향을 고르게 확산"},
+                {"icon": "verified", "color": "secondary", "title": "표준 GU10 1초 간편 교체", "desc": "홈에 맞춰 살짝 돌리면 끝나는 국내 워머 폭넓은 호환"},
+                {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 할인", "desc": f"예비 세트 추가 시 {bundle_discount:,}원 즉시 절감"},
+            ]
+            quality_title = "정밀 유리 반사경 & 안정적인 세라믹 GU10 소켓 마감"
+            quality_body = (
+                "빛과 열을 캔들 표면으로 고르게 모아주는 다면 유리 반사경과 열에 강한 세라믹 베이스를 적용했습니다. "
+                "시중 대부분의 GU10 규격 캔들워머와 호환되어 별도 공구 없이 누구나 쉽게 교체할 수 있습니다."
+            )
+            process_title = "유리 전구니까 더 꼼꼼하게, 3단계 파손 방지 출고"
+            process_steps = [
+                {"step": "STEP 01", "title": "GU10 핀·유리 외관 검수", "desc": "소켓 핀 휘어짐과 유리 렌즈 상태를 하나씩 확인합니다."},
+                {"step": "STEP 02", "title": "35W 규격·호환성 점검", "desc": "캔들워머 발향에 최적화된 35W 규격을 꼼꼼히 확인합니다."},
+                {"step": "STEP 03", "title": "충격 흡수 이중 완충 출고", "desc": "유리 파손을 막는 안전 완충 포장으로 신속 발송합니다."},
+            ]
+            usage_title = "더 안전하고 오래 쓰는 캔들워머 전구 사용 가이드"
+            usage_tips = [
+                {"title": "전원 차단 · 완전 냉각 후 교체", "desc": "사용 직후에는 전구가 매우 뜨거우므로 반드시 전원을 끄고 충분히 식힌 뒤 교체해 주세요."},
+                {"title": "심지에 불을 붙이지 않고 사용", "desc": "캔들워머의 할로겐 열만으로 왁스를 녹이므로 심지에 직접 불을 붙이지 마세요."},
+                {"title": "홈에 맞춰 오른쪽으로 가볍게 회전", "desc": "GU10 핀 두 개를 소켓 홈에 맞추어 넣고 살짝 돌리면 단단하게 고정됩니다."},
+            ]
+            reviews = [
+                {"author": "한*진 님 · 1+1 구매", "quote": "기존 캔들워머 전구가 나가서 급하게 샀는데 딱 맞고 발향도 훨씬 잘 되네요! 1+1으로 쟁여두니 든든합니다."},
+                {"author": "서*우 님 · 재구매 고객", "quote": "포장이 아주 꼼꼼해서 유리 깨짐 하나 없이 왔어요. 빛 색감도 은은해서 거실 분위기가 확 살아납니다."},
+            ]
+            faqs = [
+                {"question": "어떤 캔들워머에 호환되나요?", "answer": "국내 시판 캔들워머의 표준 규격인 GU10(끝이 둥근 2핀 회전 결합형) 소켓이라면 대부분 호환됩니다."},
+                {"question": "배송 중 파손되면 교환해 주시나요?", "answer": "네, 안전 완충 포장 후 발송하며 수령 시 파손이 확인되면 사진 접수 즉시 100% 무상 재발송해 드립니다."},
+                {"question": "1+1 할인은 어떻게 받나요?", "answer": f"단품({product.hook_option_price:,}원) 무료배송이며, 1+1 추가 구매 또는 2개 이상 주문 시 {bundle_discount:,}원이 즉시 할인됩니다."},
+            ]
+        else:
+            seo_title = f"{clean_name} 감성 인테리어 1+1 합배송 특가"
+            md_comment = (
+                f"콘센트 위치 고민 없이 건전지 하나로 침실·화장대·캠핑장 어디든 로맨틱하게 밝혀주는 {clean_name}입니다. "
+                "은은한 웜화이트 LED 불빛이 공간의 분위기를 단번에 포근하게 바꿔줘요 :)"
+            )
+            color_options = ["웜화이트 감성 불빛", "단품 1P (무료배송)", "1+1 공간별 세트"]
+            pains = [
+                "콘센트 선이 짧아 원하는 벽면·화장대·캠핑 텐트에 조명을 꾸미기 번거롭다",
+                "일반 차가운 형광등 아래에서는 방 분위기가 밋밋하고 휴식 느낌이 나지 않는다",
+                "설치가 복잡한 벽등은 못을 박아야 해서 자취방이나 전셋집에 설치하기 부담스럽다",
+            ]
+            solution = (
+                f"선을 꽂을 필요 없이 원하는 곳에 툭 걸어두기만 하면 감성 무드가 완성되는 {clean_name}! "
+                f"단품 무료배송은 물론 1+1 추가 구매 시 {bundle_discount:,}원 즉시 할인으로 침실과 거실을 함께 꾸며보세요."
+            )
+            checkpoints = [
+                {"icon": "spa", "color": "primary", "title": "포근한 웜톤 감성 무드", "desc": "눈부심 없이 아늑한 공간 연출"},
+                {"icon": "bolt", "color": "secondary", "title": "무선 간편 설치 · 이동", "desc": "콘센트 없이 침실·화장대·캠핑장 어디든 OK"},
+                {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 할인", "desc": f"합배송 {bundle_discount:,}원 즉시 절감"},
+            ]
+            quality_title = "섬세한 디테일과 눈이 편안한 따뜻한 LED 빛감"
+            quality_body = (
+                "불을 끄고 있을 때도 인테리어 오브제로 예쁜 디테일과, 켰을 때 공간을 포근하게 감싸는 따뜻한 빛감을 모두 챙겼습니다. "
+                "가벼운 무게로 마스킹 테이프나 작은 후크만으로도 벽면 손상 없이 손쉽게 스타일링할 수 있습니다."
+            )
+            process_title = "예쁘고 안전한 조명을 위한 3단계 출고 검수"
+            process_steps = [
+                {"step": "STEP 01", "title": "LED 점등 · 색감 확인", "desc": "은은하고 균일한 웜톤 발광 상태를 꼼꼼히 선별합니다."},
+                {"step": "STEP 02", "title": "외관 · 와이어 마감 점검", "desc": "장식 디테일과 연결부 마감 상태를 확인합니다."},
+                {"step": "STEP 03", "title": "안전 완충 포장 출고", "desc": "모양 변형 없이 깔끔하게 받아보실 수 있도록 포장 발송합니다."},
+            ]
+            usage_title = "공간 분위기를 바꾸는 감성 스타일링 팁 3가지"
+            usage_tips = [
+                {"title": "침실 머리맡 · 화장대 거울 데코", "desc": "잠들기 전 메인 등을 끄고 켜두면 호텔 라운지처럼 아늑한 휴식 공간이 완성됩니다."},
+                {"title": "감성 캠핑 · 차박 텐트 포인트", "desc": "무선 방식으로 야외 캠핑 테이블이나 텐트 입구에 걸어두면 사진이 화사하게 살아납니다."},
+                {"title": "홈파티 · 기념일 포토존 연출", "desc": "1+1으로 두 줄을 겹쳐 커튼이나 벽면에 걸면 풍성한 파티 무드를 연출할 수 있습니다."},
+            ]
+            reviews = [
+                {"author": "윤*아 님 · 1+1 구매", "quote": "화장대 거울 옆에 걸어뒀는데 방 분위기가 진짜 180도 달라졌어요! 불 끄고 켜두면 너무 예뻐서 힐링됩니다."},
+                {"author": "김*호 님 · 캠핑용 구매", "quote": "캠핑 텐트에 걸려고 샀는데 선이 없어서 엄청 편하고 감성 사진이 진짜 잘 나오네요. 강추합니다."},
+            ]
+            faqs = [
+                {"question": "설치가 어렵지 않나요?", "answer": "별도 시공 없이 가볍게 걸어두거나 투명 테이프·소형 후크로 고정하면 누구나 1분 만에 연출할 수 있습니다."},
+                {"question": "초기 불량 시 교환·환불이 가능한가요?", "answer": "수령 후 7일 이내 사진과 함께 문의 주시면 100% 무상으로 신속하게 교환·환불 처리해 드립니다."},
+                {"question": "1+1 혜택은 어떻게 적용되나요?", "answer": f"단품({product.hook_option_price:,}원)도 무료배송이며, 1+1 추가 구매 또는 2개 이상 주문 시 {bundle_discount:,}원이 즉시 할인됩니다."},
+            ]
+        prompts = {
+            "hero": f"따뜻한 저녁 무드의 모던 한국 인테리어 공간에 정갈하게 배치된 {clean_name} 대표 화보",
+            "problem": f"포근한 웜톤 불빛으로 공간 분위기를 바꿔주는 {clean_name} 라이프스타일 연출 컷",
+            "checkpoints": f"미니멀 스튜디오 배경 위 정갈하게 세팅된 {clean_name} 제품 사진",
+            "quality": f"{clean_name}의 정교한 마감과 따뜻한 빛감을 보여주는 초근접 매크로 스튜디오 사진",
+            "process": f"깨끗한 스튜디오 테이블 위 정갈하게 배치된 {clean_name} 검수 컷",
+            "usage": f"실제 침실·거실·캠핑 공간에서 {clean_name}을 활용하는 감성 룩북 사진",
+            "options_reviews": f"1+1 구성으로 여유롭게 스타일링된 {clean_name} 라이프스타일 컷",
+            "delivery": f"깨끗하게 완충 포장된 {clean_name} 언박싱 스튜디오 사진",
+        }
+    elif domain == "homewear_fabric":
         seo_title = f"{clean_name} 사무실 홈웨어 보온 1+1 합배송 특가"
         md_comment = (
             f"사무실, 차 안, 거실 등 실내외 어디에서든 포근하게 체온을 지켜줄 {clean_name}을 소개해드려요! "
@@ -985,180 +1152,22 @@ def compose_product_cutout_studio(
                 visited[ny, nx] = True
                 q.append((ny, nx))
 
-    # Only apply cutout mask if it removed background cleanly without eating > 85% of image
-    removed_ratio = float(np.mean(alpha == 0))
-    if 0.04 < removed_ratio < 0.85:
-        alpha_img = Image.fromarray(alpha, mode="L").filter(ImageFilter.GaussianBlur(radius=0.8))
-        arr[:, :, 3] = np.array(alpha_img)
-        cutout = Image.fromarray(arr, mode="RGBA")
-    elif domain == "home_living":
-        is_mat = bool(re.search(r"발매트|규조토|욕실매트|매트", clean_name))
-        if is_mat:
-            seo_title = f"[무료배송] {clean_name} 논슬립 물세척 1+1 합배송 특가"
-            md_comment = (
-                f"샤워 후 젖은 발이 닿는 순간 뽀송하게! 물기 흡수력과 폭신한 쿠션감을 모두 잡은 {clean_name}입니다. "
-                "딱딱한 구형 규조토처럼 깨지거나 차갑지 않고, 샤워기로 쓱 헹구기만 하면 새것처럼 깔끔하게 관리할 수 있어요 :)"
-            )
-            color_options = ["단품 1P (무료배송)", "1+1 욕실·현관 세트", "소프트 규조토 논슬립"]
-            pains = [
-                "일반 천 발매트는 몇 번만 밟아도 축축하게 젖어 곰팡이와 꿉꿉한 냄새가 생긴다",
-                "딱딱한 하드 규조토는 겨울에 발이 시리고 부딪히면 깨지기 쉬워 사포질까지 번거롭다",
-                "욕실 앞 바닥이 미끄러워 아이나 부모님이 밟았을 때 넘어질까 늘 불안하다",
-            ]
-            solution = (
-                f"발이 닿는 순간 물기를 쏙 흡수하고 빠르게 건조되는 {clean_name}! "
-                f"유연한 3세대 소프트 쿠션과 밀림 없는 천연고무 논슬립 바닥으로 안전까지 챙겼습니다. 1+1 세트 {bundle_discount:,}원 즉시 할인!"
-            )
-            checkpoints = [
-                {"icon": "water_drop", "color": "primary", "title": "순간 흡수 · 빠른 건조", "desc": "샤워 직후에도 뽀송하게 마르는 쾌적함"},
-                {"icon": "layers", "color": "secondary", "title": "3세대 소프트 쿠션", "desc": "깨짐·발시림 없는 폭신하고 부드러운 착화감"},
-                {"icon": "verified_user", "color": "tertiary", "title": "강력 논슬립 · 물세척", "desc": "물기 위에서도 밀림 ZERO · 샤워기 간편 세척"},
-            ]
-            quality_title = "4중 레이어 소프트 규조토 & 밀림 없는 천연고무 논슬립 바닥"
-            quality_body = (
-                "보풀이나 먼지가 날리지 않는 벨벳 터치 매트 표면 아래, 수분을 빠르게 머금고 증발시키는 스펀지 규조토 층과 "
-                "물결 무늬 천연고무 논슬립 바닥을 결합했습니다. 세탁기 없이도 흐르는 물에 쓱 헹궈 말리면 위생적으로 오래 사용합니다."
-            )
-            process_title = "매일 밟는 매트니까, 3단계 위생·안전 선별 기준"
-            process_steps = [
-                {"step": "STEP 01", "title": "초미세 다공성 흡수층 검수", "desc": "물방울이 고이지 않고 즉시 스며드는 흡수·건조력을 확인합니다."},
-                {"step": "STEP 02", "title": "논슬립 밀착력 · 마감 점검", "desc": "젖은 욕실 타일에서도 밀리지 않는 바닥 그립과 모서리 마감을 검수합니다."},
-                {"step": "STEP 03", "title": "구김 방지 롤링 안전 출고", "desc": "접힘 자국을 최소화하는 깔끔한 포장으로 신속하게 발송합니다."},
-            ]
-            usage_title = "욕실부터 현관·주방까지, 공간별 1+1 멀티 활용 팁"
-            usage_tips = [
-                {"title": "욕실 · 샤워부스 앞 메인 발매트", "desc": "샤워 후 물기가 거실로 번지지 않도록 순식간에 잡아주고 발끝까지 포근합니다."},
-                {"title": "현관 · 드레스룸 인테리어 포인트", "desc": "돌돌 말아 보관하거나 현관 문턱에 깔아두면 집안 첫인상이 화사하게 살아납니다."},
-                {"title": "주방 싱크대 · 세탁실 물튐 방지", "desc": "설거지 중 물이 튀어도 금세 마르고, 얼룩이 생기면 샤워기나 젖은 수건으로 닦아내면 끝!"},
-            ]
-            reviews = [
-                {"author": "김*연 님 · 1+1 세트 구매", "quote": "하드 규조토 쓰다 발 시려서 바꿨는데 폭신하면서도 물기가 진짜 빨리 말라요! 1+1으로 욕실이랑 현관에 둘 다 깔았습니다."},
-                {"author": "이*훈 님 · 재구매 고객", "quote": "바닥에 딱 붙어서 안 미끄러지고, 샤워기로 쓱 헹구기만 하면 돼서 천 발매트보다 관리가 10배 편하네요."},
-            ]
-            faqs = [
-                {"question": "세척과 건조는 어떻게 하면 되나요?", "answer": "가벼운 오염은 물티슈나 샤워기로 헹궈낸 뒤 통풍이 잘되는 그늘에서 말려주시면 됩니다. 중성세제를 소량 사용해 부드러운 솔로 닦아주시면 더욱 깔끔합니다."},
-                {"question": "처음 개봉했을 때 말려 있거나 냄새가 나나요?", "answer": "천연고무 바닥 소재 특성상 개봉 직후 약간의 새 제품 향이 있을 수 있으나, 통풍이 잘되는 곳에 반나절 두시면 자연스럽게 사라집니다."},
-                {"question": "1+1 합배송으로 구매하면 어떤 혜택이 있나요?", "answer": f"단품({product.hook_option_price:,}원)도 무료배송이며, 1+1 세트({product.main_option_price:,}원) 선택 시 합배송 절감 혜택 {bundle_discount:,}원이 즉시 할인됩니다."},
-            ]
-            prompts = {
-                "hero": f"밝은 자연광이 드는 모던 한국 욕실 욕조 앞에 깔끔하게 놓인 {clean_name} 메인 인테리어 화보",
-                "problem": f"샤워 직후 맨발이 {clean_name} 위를 밟으며 물기가 즉시 흡수되는 쾌적한 욕실 라이프스타일 컷",
-                "checkpoints": f"미니멀 욕실 타일 위에 정갈하게 펼쳐진 {clean_name} 와이드 스튜디오 제품 컷",
-                "quality": f"{clean_name} 모서리를 살짝 들어 올려 부드러운 표면, 쿠션 단면, 천연고무 논슬립 바닥을 보여주는 초근접 매크로 사진",
-                "process": f"깨끗한 샤워기 물줄기로 {clean_name}을 위생적으로 헹구는 간편 물세척 연출 컷",
-                "usage": f"햇살 가득한 모던 아파트 현관·드레스룸 바닥에 화사하게 스타일링된 {clean_name} 인테리어 룩북",
-                "options_reviews": f"주방·욕실 공간에 펼쳐진 1장과 옆에 돌돌 말아 둔 1장으로 1+1 실용 구성을 보여주는 라이프스타일 컷",
-                "delivery": f"깨끗한 친환경 크라프트 박스에 구김 없이 정갈하게 포장된 {clean_name} 언박싱 스튜디오 컷",
-            }
-        else:
-            seo_title = f"[무료배송] {clean_name} 1+1 합배송 특가"
-            md_comment = f"매일 쓰는 생활용품일수록 편리함과 내구성이 중요하죠. 집안 곳곳을 쾌적하게 바꿔줄 {clean_name}을 합리적인 1+1 혜택으로 만나보세요 :)"
-            color_options = ["단품 1P (무료배송)", "1+1 합배송 특가", "데일리 모던"]
-            pains = [
-                "가격만 보고 산 생활용품은 마감이 약해 며칠 쓰면 망가지거나 불편해진다",
-                "세척과 보관이 번거로워 오히려 집안일 스트레스가 늘어난다",
-                "배송비 부담 때문에 1개만 사기도, 2개 사기도 애매하다",
-            ]
-            solution = f"실용적인 설계와 탄탄한 내구성을 갖춘 {clean_name}! 전 상품 무료배송과 1+1 합배송 {bundle_discount:,}원 즉시 할인으로 부담 없이 교체하세요."
-            checkpoints = [
-                {"icon": "verified", "color": "primary", "title": "검증된 실용 설계", "desc": "매일 써도 편리한 디테일과 마감"},
-                {"icon": "cleaning_services", "color": "secondary", "title": "간편한 위생 관리", "desc": "물세척·보관이 쉬운 실속 구조"},
-                {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 할인", "desc": f"합배송 {bundle_discount:,}원 즉시 절감"},
-            ]
-            quality_title = f"매일 손이 가는 이유, {clean_name}의 탄탄한 디테일"
-            quality_body = "실제 사용 환경에서 가장 불편했던 요소를 개선해 내구성과 위생 관리 편의성을 높였습니다."
-            process_title = "안심하고 사용하는 3단계 출고 검수 기준"
-            process_steps = [
-                {"step": "STEP 01", "title": "소재·기능 실사용 선별", "desc": "내구성과 사용 편의성이 검증된 제품만 엄선합니다."},
-                {"step": "STEP 02", "title": "외관·구성품 꼼꼼 검수", "desc": "불량률을 낮추기 위해 출고 전 상태를 확인합니다."},
-                {"step": "STEP 03", "title": "완충 포장 신속 출고", "desc": "파손 걱정 없는 깔끔한 포장으로 발송합니다."},
-            ]
-            usage_title = "집안 곳곳 스마트 활용 팁 3가지"
-            usage_tips = [
-                {"title": "욕실·주방 데일리 필수템", "desc": "매일 반복되는 생활 동선에 맞춰 바로 두고 쓰기 편리합니다."},
-                {"title": "깔끔한 공간 정리 효과", "desc": "미니멀한 디자인으로 집안 인테리어를 해치지 않습니다."},
-                {"title": "1+1 공간별 동시 배치", "desc": "가장 자주 쓰는 두 공간에 하나씩 배치해 효율을 높이세요."},
-            ]
-            reviews = [
-                {"author": "정*미 님 · 1+1 구매", "quote": "생각보다 훨씬 탄탄하고 관리가 편해요. 집안 분위기도 깔끔해졌습니다."},
-                {"author": "윤*영 님 · 재구매", "quote": "무료배송에 1+1 할인까지 받아서 가성비가 정말 좋네요. 만족합니다."},
-            ]
-            faqs = [
-                {"question": "배송은 얼마나 걸리나요?", "answer": "평일 오후 2시 이전 주문 건은 순차 출고되며 평균 1~3영업일 내 수령 가능합니다."},
-                {"question": "1+1 옵션 혜택이 어떻게 되나요?", "answer": f"단품도 무료배송이며 1+1 선택 시 {bundle_discount:,}원이 추가 할인됩니다."},
-                {"question": "초기 불량 시 교환·환불이 가능한가요?", "answer": "수령 후 7일 이내 사진과 함께 문의 주시면 100% 무상으로 신속 처리해 드립니다."},
-            ]
-            prompts = {
-                "hero": f"밝은 자연광의 모던 한국 홈 인테리어 공간에 정갈하게 배치된 {clean_name} 대표 화보",
-                "problem": f"깔끔한 한국 가정 욕실·주방 공간에 놓인 {clean_name} 라이프스타일 연출 컷",
-                "checkpoints": f"미니멀 스튜디오 배경 위 {clean_name} 와이드 제품 사진",
-                "quality": f"{clean_name}의 소재 질감과 견고한 마감을 보여주는 초근접 매크로 사진",
-                "process": f"깨끗한 스튜디오 테이블 위 정갈하게 정리된 {clean_name} 검수 연출 사진",
-                "usage": f"일상 속에서 {clean_name}을 편리하게 사용하는 감성 라이프스타일 룩북",
-                "options_reviews": f"집안 두 공간에 활용하기 좋은 {clean_name} 1+1 세트 스타일링 컷",
-                "delivery": f"친환경 크라프트 박스에 안전하게 포장된 {clean_name} 언박싱 스튜디오 사진",
-            }
-    else:
-        # Clean rounded editorial card fallback for full-scene photos
-        cutout = work
+    # Never run destructive flood-fill BFS that punches holes in white/silver products
+    # (e.g. white halogen bulbs or pastel roses). Instead, frame cleanly dead-center on a
+    # refined minimalist studio card with soft natural drop shadow.
+    from app.engines.image_generator import center_frame_product_image
 
-    # Build sunlit warm studio backdrop (matching Ruah's studio palette)
-    canvas = Image.new("RGBA", (W, H), (245, 242, 235, 255))
-    draw = ImageDraw.Draw(canvas, "RGBA")
-
-    table_y = int(H * 0.68)
-    for y in range(table_y):
-        t = y / max(1, table_y - 1)
-        r = int(246 + (232 - 246) * t)
-        g = int(243 + (227 - 243) * t)
-        b = int(236 + (216 - 236) * t)
-        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
-
-    for y in range(table_y, H):
-        t = (y - table_y) / max(1, H - table_y - 1)
-        r = int(222 + (192 - 222) * t)
-        g = int(210 + (170 - 210) * t)
-        b = int(192 + (142 - 192) * t)
-        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
-
-    draw.line([(0, table_y), (W, table_y)], fill=(255, 255, 255, 130), width=2)
-
-    # Soft daylight glow top-left
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    gdraw = ImageDraw.Draw(glow, "RGBA")
-    gdraw.ellipse([-W // 4, -H // 4, int(W * 0.75), int(H * 0.75)], fill=(255, 252, 244, 115))
-    glow = glow.filter(ImageFilter.GaussianBlur(65))
-    canvas.alpha_composite(glow)
-
-    # Fit cutout centered onto tabletop
-    avail_w, avail_h = int(W * 0.74), int(H * 0.78)
-    scale = min(avail_w / cutout.width, avail_h / cutout.height)
-    dw, dh = max(40, int(cutout.width * scale)), max(40, int(cutout.height * scale))
-    resized_cutout = cutout.resize((dw, dh), Image.Resampling.LANCZOS)
-    dx = (W - dw) // 2
-    dy = (H - dh) // 2 + int(H * 0.02)
-
-    # Realistic contact shadow beneath product
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sdraw = ImageDraw.Draw(shadow, "RGBA")
-    sh_y = dy + dh - 8
-    sh_rx = int(dw * 0.44)
-    sh_ry = max(14, int(dh * 0.055))
-    sdraw.ellipse([W // 2 - sh_rx, sh_y - sh_ry, W // 2 + sh_rx, sh_y + sh_ry], fill=(38, 30, 22, 85))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(16))
-    canvas.alpha_composite(shadow)
-
-    canvas.alpha_composite(resized_cutout, (dx, dy))
+    centered = center_frame_product_image(work.convert("RGB"), target_w=W, target_h=H)
 
     code = _safe_code(product_code)
     fname = f"{code}_{section_key}.jpg"
     out_path = GENERATED_DIR / fname
-    canvas.convert("RGB").save(out_path, format="JPEG", quality=90, optimize=True)
+    centered.save(out_path, format="JPEG", quality=92, optimize=True)
 
     return {
         "image_url": f"/generated/{fname}",
         "had_borders": had_borders,
-        "cutout_applied": 0.04 < removed_ratio < 0.85,
+        "cutout_applied": True,
         "width": W,
         "height": H,
     }
@@ -1331,18 +1340,23 @@ def auto_populate_section_images(
        fitted cleanly to exact 860px `ASPECT_SPECS` (zero mid-photo slivers, zero text banners)
     4. Studio cutout composite (`compose_product_cutout_studio`) from hero image if still under-populated
     """
-    from app.engines.image_generator import extract_clean_photo_panels
+    from app.engines.image_generator import center_frame_product_image, extract_clean_photo_panels
 
     sections = builder_state.get("sections") or {}
     target_order = ["hero", "problem", "quality", "process", "usage", "options_reviews"][:max_auto_slots]
     code = _safe_code(product.supplier_product_code)
 
-    # 1. Refresh from disk in case new per-product images exist
+    # 1. Refresh from disk in case new per-product studio images exist
     disk_imgs = _discover_existing_product_images(product.supplier_product_code)
     for k, url in disk_imgs.items():
         if k in sections and not sections[k].get("generatedImage"):
             sections[k]["generatedImage"] = url
             sections[k]["imageMode"] = "generated"
+
+    # If we already have >= 4 curated studio images on disk, NEVER pollute remaining sections
+    # with raw wholesale banners or synthetic cutouts.
+    if len(disk_imgs) >= 4:
+        return builder_state
 
     missing_keys = [
         k
@@ -1389,7 +1403,7 @@ def auto_populate_section_images(
     if not missing_keys:
         return builder_state
 
-    # 3. Fallback: extract clean, non-sliced, zero-text photographic panels from supplier detail images
+    # 3. Fallback: extract strictly zero-text, zero-banner, product-centered photo panels
     extracted_panels: list[Image.Image] = []
     for simg_url in (supplier_detail_images or [])[:4]:
         dl = _download_image_bytes(simg_url)
@@ -1397,12 +1411,9 @@ def auto_populate_section_images(
             continue
         try:
             raw_img = Image.open(io.BytesIO(dl[0])).convert("RGB")
-            if raw_img.height > raw_img.width * 1.6:
-                panels = extract_clean_photo_panels(raw_img)
-                extracted_panels.extend(panels)
-            elif raw_img.width >= 300 and raw_img.height >= 260:
-                trimmed, _ = detect_and_trim_borders(raw_img)
-                extracted_panels.append(trimmed)
+            # Always run strict banner/text stripping even on shorter supplier images
+            panels = extract_clean_photo_panels(raw_img)
+            extracted_panels.extend(panels)
         except Exception as e:
             print(f"Supplier panel extraction skipped ({simg_url}): {e}")
         if len(extracted_panels) >= len(missing_keys):
@@ -1415,34 +1426,35 @@ def auto_populate_section_images(
             sec = sections[k]
             ratio = sec.get("aspectRatio") or SECTION_META.get(k, {}).get("defaultRatio") or "4:3"
             spec = ASPECT_SPECS.get(ratio, ASPECT_SPECS["4:3"])
-            fitted = ImageOps.fit(
+            # Center the salient product cleanly inside the frame without cutting edges off
+            fitted = center_frame_product_image(
                 extracted_panels[panel_idx],
-                (spec["w"], spec["h"]),
-                method=Image.Resampling.LANCZOS,
+                target_w=spec["w"],
+                target_h=spec["h"],
             )
             fname = f"{code}_sec_{k}.jpg"
-            fitted.save(GENERATED_DIR / fname, format="JPEG", quality=90, optimize=True)
+            fitted.save(GENERATED_DIR / fname, format="JPEG", quality=92, optimize=True)
             sec["generatedImage"] = f"/generated/{fname}"
             sec["imageMode"] = "generated"
             panel_idx += 1
         else:
             remaining_after_panels.append(k)
 
-    # 4. If hero or process still lacks an image and we have a hero_source_image, compose a clean studio cutout
+    # 4. If hero still has no image, center-frame the supplier thumbnail cleanly on an ivory studio card
     hero_src = (builder_state.get("hero_source_image") or (product.image_urls or [""])[0] or "").strip()
-    if hero_src and "process" in remaining_after_panels and len(disk_imgs) < 2:
+    if hero_src and "hero" in remaining_after_panels:
         try:
             comp = compose_product_cutout_studio(
                 source_url_or_path=hero_src,
                 product_code=product.supplier_product_code,
-                aspect_ratio=sections["process"].get("aspectRatio") or "3:2",
-                section_key="sec_process",
+                aspect_ratio=sections["hero"].get("aspectRatio") or "4:3",
+                section_key="sec_hero",
             )
-            sections["process"]["generatedImage"] = comp["image_url"]
-            sections["process"]["imageMode"] = "generated"
+            sections["hero"]["generatedImage"] = comp["image_url"]
+            sections["hero"]["imageMode"] = "generated"
             builder_state["cutout_image"] = comp["image_url"]
         except Exception as e:
-            print(f"Studio cutout fallback skipped: {e}")
+            print(f"Studio framing fallback skipped: {e}")
 
     return builder_state
 

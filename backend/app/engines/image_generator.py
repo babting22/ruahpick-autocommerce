@@ -118,28 +118,171 @@ def extract_clean_photo_panels(
     return panels
 
 
-def _trim_and_validate_panel(
-    block_arr: np.ndarray,
-    max_white_ratio: float = 0.42,
-) -> Image.Image | None:
-    """Trim white left/right/top/bottom margins and reject text-heavy or skinny panels."""
-    non_white = (block_arr < 244).any(axis=2)
-    rows = np.where(non_white.any(axis=1))[0]
-    cols = np.where(non_white.any(axis=0))[0]
-    if len(rows) < 280 or len(cols) < 280:
+def _strip_banners_and_text_rows(arr: np.ndarray) -> np.ndarray | None:
+    """Strip colored warning banners (e.g. red supplier notice bars) and text-on-white rows.
+
+    Returns the largest contiguous clean photographic vertical block, or None if text-dominant.
+    """
+    h, w, _ = arr.shape
+    if h < 220 or w < 220:
         return None
 
-    trimmed = block_arr[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1, :]
+    r = arr[:, :, 0].astype(np.int16)
+    g = arr[:, :, 1].astype(np.int16)
+    b = arr[:, :, 2].astype(np.int16)
+
+    # 1. Detect saturated warning banner rows (e.g. red/crimson/orange/navy notice strips)
+    is_red_banner = ((r > 130) & (r - g > 65) & (r - b > 65)).mean(axis=1) > 0.55
+    is_dark_banner = ((r < 45) & (g < 45) & (b < 55)).mean(axis=1) > 0.72
+    row_min = arr.min(axis=2)
+    is_white_sep = (row_min > 242).mean(axis=1) > 0.95
+
+    # 2. Detect Korean/English text lines on white/light background:
+    #    Most of the row (> 65%) is bright white (> 235), while dark pixels (< 140) have many
+    #    horizontal dark-to-light transitions (glyph strokes).
+    bright_frac = (row_min > 232).mean(axis=1)
+    dark_mask = arr.mean(axis=2) < 155
+    dark_frac = dark_mask.mean(axis=1)
+    transitions = np.abs(np.diff(dark_mask.astype(np.int8), axis=1)).sum(axis=1)
+    is_text_row = (bright_frac > 0.62) & (dark_frac > 0.01) & (dark_frac < 0.32) & (transitions >= 14)
+
+    # Combine bad rows (separators, red/dark notice banners, text lines)
+    bad = is_white_sep | is_red_banner | is_dark_banner | is_text_row
+
+    # Dilate text/banner masks vertically by ±14px so nearby ascenders/descenders/dotted borders get stripped too
+    bad_dilated = bad.copy()
+    bad_idx = np.where(is_red_banner | is_dark_banner | is_text_row)[0]
+    for y in bad_idx:
+        bad_dilated[max(0, y - 16) : min(h, y + 17)] = True
+
+    # Find largest clean contiguous photographic span
+    best_span = (0, 0)
+    in_clean = False
+    sy = 0
+    for y in range(h):
+        if not bad_dilated[y] and not in_clean:
+            sy = y
+            in_clean = True
+        elif bad_dilated[y] and in_clean:
+            if y - sy > best_span[1] - best_span[0]:
+                best_span = (sy, y)
+            in_clean = False
+    if in_clean and (h - sy) > (best_span[1] - best_span[0]):
+        best_span = (sy, h)
+
+    y0, y1 = best_span
+    if y1 - y0 < 260:
+        return None
+    sub = arr[y0:y1, :, :]
+
+    # Reject if remaining block STILL has too many text-like rows (> 12%)
+    sub_min = sub.min(axis=2)
+    sub_dark = sub.mean(axis=2) < 155
+    sub_trans = np.abs(np.diff(sub_dark.astype(np.int8), axis=1)).sum(axis=1)
+    rem_text_ratio = float(
+        (((sub_min > 232).mean(axis=1) > 0.62) & (sub_dark.mean(axis=1) > 0.01) & (sub_trans >= 14)).mean()
+    )
+    if rem_text_ratio > 0.12:
+        return None
+
+    return sub
+
+
+def center_frame_product_image(
+    img: Image.Image,
+    target_w: int = 860,
+    target_h: int = 645,
+) -> Image.Image:
+    """Center the salient product cleanly inside (target_w, target_h) without clipping edges.
+
+    - For studio/white-background product photos: trims outer whitespace and places the product
+      perfectly centered with balanced breathing room on a clean soft-ivory studio canvas.
+    - For full-bleed lifestyle scenes: crops centered around the visual subject center of mass.
+    """
+    rgb = img.convert("RGB")
+    arr = np.array(rgb)
+    h, w, _ = arr.shape
+
+    # Check if image perimeter is predominantly white/light studio background
+    border = np.concatenate(
+        [arr[0, :, :], arr[-1, :, :], arr[:, 0, :], arr[:, -1, :]],
+        axis=0,
+    )
+    is_light_studio = float(np.mean(border.min(axis=1) > 235)) > 0.72
+
+    if is_light_studio:
+        # Trim outer near-white whitespace to find the exact product bounding box
+        non_bg = (arr < 240).any(axis=2)
+        ys = np.where(non_bg.any(axis=1))[0]
+        xs = np.where(non_bg.any(axis=0))[0]
+        if len(ys) >= 40 and len(xs) >= 40:
+            crop = rgb.crop((int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1))
+        else:
+            crop = rgb
+
+        # Place perfectly centered inside a clean, refined off-white studio frame with 10% padding
+        canvas = Image.new("RGB", (target_w, target_h), (250, 249, 246))
+        avail_w = int(target_w * 0.80)
+        avail_h = int(target_h * 0.82)
+        scale = min(avail_w / max(1, crop.width), avail_h / max(1, crop.height))
+        nw = max(20, int(crop.width * scale))
+        nh = max(20, int(crop.height * scale))
+        resized = crop.resize((nw, nh), Image.Resampling.LANCZOS)
+        canvas.paste(resized, ((target_w - nw) // 2, (target_h - nh) // 2))
+        return canvas
+
+    # Full-bleed photographic scene: center crop around foreground/high-contrast subject center of mass
+    gray = arr.mean(axis=2)
+    gx = np.abs(np.diff(gray, axis=1, prepend=gray[:, :1]))
+    gy = np.abs(np.diff(gray, axis=0, prepend=gray[:1, :]))
+    energy = gx + gy
+    total_e = float(energy.sum()) + 1e-6
+    cy = float((energy * np.arange(h)[:, None]).sum() / total_e)
+    cx = float((energy * np.arange(w)[None, :]).sum() / total_e)
+
+    target_ratio = target_w / max(1, target_h)
+    cur_ratio = w / max(1, h)
+    if cur_ratio > target_ratio:
+        crop_h = h
+        crop_w = int(round(h * target_ratio))
+    else:
+        crop_w = w
+        crop_h = int(round(w / target_ratio))
+
+    x0 = int(round(cx - crop_w / 2))
+    y0 = int(round(cy - crop_h / 2))
+    x0 = max(0, min(w - crop_w, x0))
+    y0 = max(0, min(h - crop_h, y0))
+    return rgb.crop((x0, y0, x0 + crop_w, y0 + crop_h)).resize(
+        (target_w, target_h), Image.Resampling.LANCZOS
+    )
+
+
+def _trim_and_validate_panel(
+    block_arr: np.ndarray,
+    max_white_ratio: float = 0.38,
+) -> Image.Image | None:
+    """Trim white margins, strip warning banners & text blocks, and reject text-heavy panels."""
+    cleaned = _strip_banners_and_text_rows(block_arr)
+    if cleaned is None:
+        return None
+
+    non_white = (cleaned < 244).any(axis=2)
+    rows = np.where(non_white.any(axis=1))[0]
+    cols = np.where(non_white.any(axis=0))[0]
+    if len(rows) < 260 or len(cols) < 260:
+        return None
+
+    trimmed = cleaned[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1, :]
     th, tw, _ = trimmed.shape
     aspect = tw / max(1, th)
-    if aspect < 0.55 or aspect > 2.4:
+    if aspect < 0.55 or aspect > 2.3:
         return None
 
     white_ratio = float(np.mean(np.all(trimmed > 245, axis=2)))
     if white_ratio > max_white_ratio:
         return None
 
-    # Require rich photographic color/texture variance
     if float(np.std(trimmed)) < 28.0:
         return None
 
