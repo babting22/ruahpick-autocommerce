@@ -108,10 +108,10 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
 
         for kw in search_keywords:
             encoded_kw = urllib.parse.quote(kw)
-            # so=rd (최신등록순) + sz=25: 이미 셀러가 수백 명 몰린 인기순 레드오션 대신 신규/니치 상품 우선 탐색
+            # so=da (최신등록순 Date Added) + sz=25: 오늘/최근 신규 등록된 국내 니치 상품 우선 탐색
             url = (
-                f"https://domeggook.com/ssl/api/?ver=4.0&mode=getItemList&aid={self.api_key}"
-                f"&market=supply&om=json&sz=25&so=rd&kw={encoded_kw}"
+                f"https://domeggook.com/ssl/api/?ver=4.1&mode=getItemList&aid={self.api_key}"
+                f"&market=supply&om=json&sz=25&so=da&kw={encoded_kw}"
             )
             req = urllib.request.Request(
                 url,
