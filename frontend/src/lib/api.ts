@@ -1,5 +1,83 @@
-// Empty default uses same-origin Next.js /api/* rewrite proxy (works on localhost, Cloudflare Tunnel, and Vercel)
-export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+// Supports 3 modes seamlessly:
+// 1. Local / Vercel / Docker: same-origin Next.js /api/* proxy to FastAPI
+// 2. GitHub Pages + Live Server URL (saved in localStorage): live API calls
+// 3. GitHub Pages Standalone (PC off / mobile): baked snapshot.json fallback (zero errors!)
+export const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/$/, "");
+export const IS_STATIC_MODE = process.env.NEXT_PUBLIC_STATIC_MODE === "true";
+export const LIVE_API_STORAGE_KEY = "ruahpick_live_api_url";
+export const STATIC_AUTH_STORAGE_KEY = "ruahpick_static_auth_v1";
+// SHA-256 of dashboard passcode (no plaintext secret in git)
+export const STATIC_AUTH_HASH =
+  "603c14500dd4bb4f6624257ddda93d315fae4e786a65628e8d8087c6e872db4c";
+
+const ENV_API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+
+export function getLiveApiBase(): string {
+  if (typeof window !== "undefined") {
+    const custom = (window.localStorage.getItem(LIVE_API_STORAGE_KEY) || "").trim();
+    if (custom) return custom.replace(/\/$/, "");
+  }
+  return ENV_API_BASE;
+}
+
+export function setLiveApiBase(url: string): void {
+  if (typeof window === "undefined") return;
+  const cleaned = url.trim().replace(/\/$/, "");
+  if (cleaned) {
+    window.localStorage.setItem(LIVE_API_STORAGE_KEY, cleaned);
+  } else {
+    window.localStorage.removeItem(LIVE_API_STORAGE_KEY);
+  }
+}
+
+export const API_BASE = ENV_API_BASE;
+
+export function prefixAssetPath(url: string): string {
+  if (!url || !BASE_PATH) return url;
+  if (url.startsWith(`${BASE_PATH}/`)) return url;
+  if (
+    url.startsWith("/generated/") ||
+    url.startsWith("/pages-media/") ||
+    url.startsWith("/products/")
+  ) {
+    return `${BASE_PATH}${url}`;
+  }
+  return url;
+}
+
+function rewriteDetailHtmlAssets(html: string): string {
+  if (!html || !BASE_PATH) return html;
+  return html
+    .replaceAll('src="/pages-media/', `src="${BASE_PATH}/pages-media/`)
+    .replaceAll("src='/pages-media/", `src='${BASE_PATH}/pages-media/`)
+    .replaceAll('src="/generated/', `src="${BASE_PATH}/generated/`)
+    .replaceAll("src='/generated/", `src='${BASE_PATH}/generated/`)
+    .replaceAll('src="/products/', `src="${BASE_PATH}/products/`)
+    .replaceAll("src='/products/", `src='${BASE_PATH}/products/`);
+}
+
+function rewriteContentAssets(content: ProductContentData): ProductContentData {
+  if (!BASE_PATH) return content;
+  const cloned: ProductContentData = {
+    ...content,
+    detail_html: rewriteDetailHtmlAssets(content.detail_html || ""),
+  };
+  if (cloned.builder_state?.sections) {
+    const nextSections: Record<string, any> = {};
+    for (const [k, sec] of Object.entries(cloned.builder_state.sections)) {
+      nextSections[k] = {
+        ...sec,
+        generatedImage: prefixAssetPath(sec?.generatedImage || ""),
+      };
+    }
+    cloned.builder_state = {
+      ...cloned.builder_state,
+      cutout_image: prefixAssetPath(cloned.builder_state.cutout_image || ""),
+      sections: nextSections,
+    };
+  }
+  return cloned;
+}
 
 export interface DashboardKPI {
   total_revenue: number;
@@ -185,8 +263,113 @@ export interface CSTicketRecord {
   created_at: string | null;
 }
 
+interface StaticSnapshotData {
+  exported_at_kst: string;
+  dashboards: Record<"daily" | "weekly" | "monthly", DashboardSummary>;
+  products: ProductItem[];
+  sourcing_schedule: SourcingScheduleStatus;
+  contents: Record<string, ProductContentData>;
+  orders: OrderRecord[];
+  cs_tickets: CSTicketRecord[];
+}
+
+let snapshotCache: StaticSnapshotData | null = null;
+
+export async function getStaticSnapshot(): Promise<StaticSnapshotData> {
+  if (snapshotCache) return snapshotCache;
+  const res = await fetch(`${BASE_PATH}/snapshot.json`, { cache: "no-store" });
+  if (!res.ok) {
+    throw new Error("스냅샷 데이터를 불러오지 못했습니다.");
+  }
+  snapshotCache = (await res.json()) as StaticSnapshotData;
+  return snapshotCache;
+}
+
+function shouldUseStaticSnapshot(): boolean {
+  if (!IS_STATIC_MODE) return false;
+  return !getLiveApiBase();
+}
+
+function simulatePricingLocally(payload: {
+  supply_price: number;
+  supply_shipping_fee: number;
+  target_margin_rate: number;
+  tax_type: "GENERAL" | "SIMPLIFIED";
+}) {
+  const ceil100 = (n: number) => Math.ceil(n / 100) * 100;
+  const buildChannel = (channel: "NAVER" | "COUPANG", feeRate: number) => {
+    const totalCost = payload.supply_price + payload.supply_shipping_fee;
+    const targetM = payload.target_margin_rate / 100;
+    const isGeneral = payload.tax_type === "GENERAL";
+    // Solve net_profit / price >= targetM
+    let price = ceil100(totalCost / Math.max(0.15, 1 - feeRate - targetM - (isGeneral ? 0.04 : 0.015)));
+    for (let i = 0; i < 40; i++) {
+      const fee = Math.round(price * feeRate);
+      const preVat = price - totalCost - fee;
+      const vat = isGeneral ? Math.max(0, Math.round(preVat / 11)) : Math.max(0, Math.round(price * 0.015));
+      const net = price - totalCost - fee - vat;
+      if (net / price >= targetM) break;
+      price += 100;
+    }
+    const fee = Math.round(price * feeRate);
+    const preVat = price - totalCost - fee;
+    const vat = isGeneral ? Math.max(0, Math.round(preVat / 11)) : Math.max(0, Math.round(price * 0.015));
+    const net = price - totalCost - fee - vat;
+    const bundleDiscount = Math.round(payload.supply_shipping_fee * 0.5 / 100) * 100;
+    const mainPrice = Math.max(price, price * 2 - bundleDiscount);
+    const mainCost = payload.supply_price * 2 + payload.supply_shipping_fee;
+    const mainFee = Math.round(mainPrice * feeRate);
+    const mainPreVat = mainPrice - mainCost - mainFee;
+    const mainVat = isGeneral ? Math.max(0, Math.round(mainPreVat / 11)) : Math.max(0, Math.round(mainPrice * 0.015));
+    const mainNet = mainPrice - mainCost - mainFee - mainVat;
+    return {
+      channel,
+      supply_price: payload.supply_price,
+      supply_shipping_fee: payload.supply_shipping_fee,
+      free_shipping: true,
+      customer_bundle_discount: bundleDiscount,
+      hook_option: {
+        channel,
+        sale_price: price,
+        total_cost: totalCost,
+        market_fee_rate: feeRate,
+        market_fee: fee,
+        vat_difference: vat,
+        net_profit: net,
+        net_margin_rate: Number(((net / price) * 100).toFixed(2)),
+        is_reverse_margin_risk: (net / price) * 100 < 18,
+      },
+      main_option: {
+        channel,
+        sale_price: mainPrice,
+        total_cost: mainCost,
+        market_fee_rate: feeRate,
+        market_fee: mainFee,
+        vat_difference: mainVat,
+        net_profit: mainNet,
+        net_margin_rate: Number(((mainNet / mainPrice) * 100).toFixed(2)),
+        is_reverse_margin_risk: (mainNet / mainPrice) * 100 < 18,
+      },
+    };
+  };
+  return {
+    channels: {
+      NAVER: buildChannel("NAVER", 0.058),
+      COUPANG: buildChannel("COUPANG", 0.108),
+    },
+    reverse_margin_check: null,
+  };
+}
+
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const base = getLiveApiBase();
+  const isWrite = Boolean(options?.method && options.method !== "GET");
+  if (IS_STATIC_MODE && !base && isWrite) {
+    throw new Error(
+      "GitHub Pages 조회 모드입니다. 실시간 소싱·스마트스토어 등록을 실행하려면 좌측 [라이브 서버 연결]에 백엔드 주소를 입력하거나 로컬 PC에서 실행해 주세요."
+    );
+  }
+  const res = await fetch(`${base}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -206,20 +389,61 @@ export function formatKRW(val: number): string {
 }
 
 export const api = {
-  getDashboardSummary: (period: "daily" | "weekly" | "monthly" = "monthly") =>
-    apiFetch<DashboardSummary>(`/api/dashboard/summary?period=${period}`),
+  getDashboardSummary: async (period: "daily" | "weekly" | "monthly" = "monthly") => {
+    if (shouldUseStaticSnapshot()) {
+      const snap = await getStaticSnapshot();
+      return snap.dashboards[period] || snap.dashboards.monthly;
+    }
+    try {
+      return await apiFetch<DashboardSummary>(`/api/dashboard/summary?period=${period}`);
+    } catch (err) {
+      if (IS_STATIC_MODE) {
+        const snap = await getStaticSnapshot();
+        return snap.dashboards[period] || snap.dashboards.monthly;
+      }
+      throw err;
+    }
+  },
   resolveAlert: (alertId: string) =>
     apiFetch<{ id: string; resolved: boolean }>(
       `/api/dashboard/alerts/${alertId}/resolve`,
       { method: "PATCH" }
     ),
 
-  getProducts: (status?: string) =>
-    apiFetch<ProductItem[]>(
-      status ? `/api/products?status=${status}` : "/api/products"
-    ),
-  getSourcingScheduleStatus: () =>
-    apiFetch<SourcingScheduleStatus>("/api/products/sourcing/schedule-status"),
+  getProducts: async (status?: string) => {
+    const filterItems = (items: ProductItem[]) =>
+      status ? items.filter((p) => p.status === status) : items;
+    if (shouldUseStaticSnapshot()) {
+      const snap = await getStaticSnapshot();
+      return filterItems(snap.products);
+    }
+    try {
+      return await apiFetch<ProductItem[]>(
+        status ? `/api/products?status=${status}` : "/api/products"
+      );
+    } catch (err) {
+      if (IS_STATIC_MODE) {
+        const snap = await getStaticSnapshot();
+        return filterItems(snap.products);
+      }
+      throw err;
+    }
+  },
+  getSourcingScheduleStatus: async () => {
+    if (shouldUseStaticSnapshot()) {
+      const snap = await getStaticSnapshot();
+      return snap.sourcing_schedule;
+    }
+    try {
+      return await apiFetch<SourcingScheduleStatus>("/api/products/sourcing/schedule-status");
+    } catch (err) {
+      if (IS_STATIC_MODE) {
+        const snap = await getStaticSnapshot();
+        return snap.sourcing_schedule;
+      }
+      throw err;
+    }
+  },
   runSourcing: (
     keywords: string[],
     taxType: "GENERAL" | "SIMPLIFIED" = "GENERAL",
@@ -237,17 +461,26 @@ export const api = {
     apiFetch<any>("/api/products/sourcing/run-midnight-now", {
       method: "POST",
     }),
-  simulatePricing: (payload: {
+  simulatePricing: async (payload: {
     supply_price: number;
     supply_shipping_fee: number;
     target_margin_rate: number;
     tax_type: "GENERAL" | "SIMPLIFIED";
     current_hook_price?: number;
-  }) =>
-    apiFetch<any>("/api/products/pricing/simulate", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+  }) => {
+    if (shouldUseStaticSnapshot()) {
+      return simulatePricingLocally(payload);
+    }
+    try {
+      return await apiFetch<any>("/api/products/pricing/simulate", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (IS_STATIC_MODE) return simulatePricingLocally(payload);
+      throw err;
+    }
+  },
   updateProductStatus: (
     productId: string,
     status: "PENDING" | "ACTIVE" | "OUT_OF_STOCK" | "HALTED"
@@ -278,8 +511,25 @@ export const api = {
       method: "POST",
     }),
 
-  getContent: (productId: string) =>
-    apiFetch<ProductContentData>(`/api/contents/${productId}`),
+  getContent: async (productId: string) => {
+    if (shouldUseStaticSnapshot()) {
+      const snap = await getStaticSnapshot();
+      const hit = snap.contents[productId];
+      if (!hit) throw new Error("아직 상세페이지가 생성되지 않은 상품입니다.");
+      return rewriteContentAssets(hit);
+    }
+    try {
+      const data = await apiFetch<ProductContentData>(`/api/contents/${productId}`);
+      return rewriteContentAssets(data);
+    } catch (err) {
+      if (IS_STATIC_MODE) {
+        const snap = await getStaticSnapshot();
+        const hit = snap.contents[productId];
+        if (hit) return rewriteContentAssets(hit);
+      }
+      throw err;
+    }
+  },
   generateContent: (
     productId: string,
     dispatchWebhook = false,
@@ -333,9 +583,23 @@ export const api = {
       body: JSON.stringify(payload || { display_status: "ON" }),
     }),
   getExcelExportUrl: (profile: "SABANGNET" | "FLEXG") =>
-    `${API_BASE}/api/contents/export/excel?profile=${profile}`,
+    `${getLiveApiBase()}/api/contents/export/excel?profile=${profile}`,
 
-  getOrders: () => apiFetch<OrderRecord[]>("/api/orders"),
+  getOrders: async () => {
+    if (shouldUseStaticSnapshot()) {
+      const snap = await getStaticSnapshot();
+      return snap.orders;
+    }
+    try {
+      return await apiFetch<OrderRecord[]>("/api/orders");
+    } catch (err) {
+      if (IS_STATIC_MODE) {
+        const snap = await getStaticSnapshot();
+        return snap.orders;
+      }
+      throw err;
+    }
+  },
   runInventorySync: () =>
     apiFetch<any>("/api/orders/worker/inventory-sync", { method: "POST" }),
   runAutoOrder: () =>
@@ -343,7 +607,21 @@ export const api = {
   runTrackingSync: () =>
     apiFetch<any>("/api/orders/worker/tracking-sync", { method: "POST" }),
 
-  getCSTickets: () => apiFetch<CSTicketRecord[]>("/api/cs/tickets"),
+  getCSTickets: async () => {
+    if (shouldUseStaticSnapshot()) {
+      const snap = await getStaticSnapshot();
+      return snap.cs_tickets;
+    }
+    try {
+      return await apiFetch<CSTicketRecord[]>("/api/cs/tickets");
+    } catch (err) {
+      if (IS_STATIC_MODE) {
+        const snap = await getStaticSnapshot();
+        return snap.cs_tickets;
+      }
+      throw err;
+    }
+  },
   submitCSInquiry: (payload: {
     market_name: string;
     market_order_id?: string;

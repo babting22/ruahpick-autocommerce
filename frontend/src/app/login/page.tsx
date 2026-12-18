@@ -3,6 +3,19 @@
 import { FormEvent, Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Lock, ShieldCheck, Zap } from "lucide-react";
+import {
+  IS_STATIC_MODE,
+  STATIC_AUTH_HASH,
+  STATIC_AUTH_STORAGE_KEY,
+} from "@/lib/api";
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
 
 function LoginForm() {
   const router = useRouter();
@@ -18,6 +31,17 @@ function LoginForm() {
     setLoading(true);
     setError(null);
     try {
+      if (IS_STATIC_MODE) {
+        const hash = await sha256Hex(password.trim());
+        if (hash !== STATIC_AUTH_HASH) {
+          setError("비밀번호가 올바르지 않습니다.");
+          return;
+        }
+        window.localStorage.setItem(STATIC_AUTH_STORAGE_KEY, STATIC_AUTH_HASH);
+        router.replace(nextPath.startsWith("/") ? nextPath : "/");
+        return;
+      }
+
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -57,8 +81,8 @@ function LoginForm() {
         <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-xs text-slate-600">
           <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           <span>
-            스마트스토어 상품 등록 및 주문 관제 보호를 위해 외부 접속 시 관리자
-            비밀번호 인증이 필요합니다.
+            스마트스토어 상품·매출·주문 관제 보호를 위해 PC·모바일 외부 접속 시
+            관리자 비밀번호 인증이 필요합니다.
           </span>
         </div>
 
