@@ -1804,14 +1804,14 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
   <title>{_esc(seo_title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800;900&family=Nanum+Myeongjo:wght@700;800&family=Nanum+Pen+Script&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800;900&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet" />
   <style>
     @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
     body {{
       background: #f8fafc;
       color: #1c1917;
-      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       line-height: 1.7;
       word-break: keep-all;
       -webkit-font-smoothing: antialiased;
@@ -1891,12 +1891,14 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
       margin-bottom: 22px;
     }}
     .acs8-handwriting {{
-      font-family: "Nanum Pen Script", cursive;
-      font-size: 26px;
-      line-height: 1.65;
-      color: #292524;
-      max-width: 660px;
-      margin: 0 auto 30px;
+      font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+      font-size: 17px;
+      font-weight: 500;
+      line-height: 1.85;
+      letter-spacing: -0.015em;
+      color: #334155;
+      max-width: 640px;
+      margin: 0 auto 28px;
     }}
     .acs8-color-hd {{
       font-family: "Montserrat", sans-serif;
@@ -1923,10 +1925,12 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
       color: #44403c;
     }}
     .acs8-editorial-title {{
-      font-family: "Nanum Myeongjo", serif;
-      font-size: 24px;
+      font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+      font-size: 21px;
       font-weight: 800;
-      color: #0c0a09;
+      letter-spacing: -0.02em;
+      line-height: 1.4;
+      color: #0f172a;
     }}
     .acs8-sec {{
       padding: 56px 36px;
