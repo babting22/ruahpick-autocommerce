@@ -689,6 +689,12 @@ class NaverCommerceClient:
                     },
                     "optionInfo": option_info,
                     "minorPurchasable": True,
+                    "certificationTargetExcludeContent": {
+                        "kcCertifiedProductExclusionYn": "TRUE",
+                        "childCertifiedProductExclusionYn": True,
+                        "greenCertifiedProductExclusionYn": True,
+                        "chemicalCertifiedProductExclusionYn": True,
+                    },
                     "productInfoProvidedNotice": {
                         "productInfoProvidedNoticeType": "ETC",
                         "etc": {
@@ -697,7 +703,7 @@ class NaverCommerceClient:
                             "qualityAssuranceStandard": "관련 법령 및 소비자분쟁해결기준에 따름",
                             "compensationProcedure": "네이버 톡톡 및 고객센터 접수 후 신속 처리",
                             "troubleShootingContents": "초기 불량 확인 시 무상 교환 또는 전액 환불",
-                            "itemName": clean_title,
+                            "itemName": clean_title[:48],
                             "modelName": product.supplier_product_code,
                             "manufacturer": "협력 제조사 (상세페이지 표기)",
                             "afterServiceDirector": addr["phone"],

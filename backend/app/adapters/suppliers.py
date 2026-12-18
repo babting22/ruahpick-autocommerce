@@ -192,6 +192,23 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
                             continue
 
                         if seller_count is not None and seller_count < 10:
+                            # Extra verification via getItemView: block hidden overseas shipping (detail.oversea == 'true')
+                            try:
+                                view_url = (
+                                    f"https://domeggook.com/ssl/api/?ver=4.0&mode=getItemView"
+                                    f"&aid={self.api_key}&market=supply&om=json&no={item_no}"
+                                )
+                                v_req = urllib.request.Request(
+                                    view_url,
+                                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                                )
+                                with urllib.request.urlopen(v_req, timeout=8) as v_resp:
+                                    v_data = json.loads(v_resp.read().decode("utf-8"))
+                                    v_detail = v_data.get("domeggook", {}).get("detail", {})
+                                    if str(v_detail.get("oversea", "false")).lower() == "true":
+                                        continue
+                            except Exception:
+                                pass
                             blue_ocean_found_for_kw += 1
 
                         seen_item_nos.add(item_no)

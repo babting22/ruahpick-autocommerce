@@ -1891,19 +1891,6 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
       object-fit: cover;
       display: block;
     }}
-    .acs8-img-badge {{
-      position: absolute;
-      top: 16px;
-      left: 16px;
-      background: rgba(15, 23, 42, 0.82);
-      color: #ffffff;
-      font-family: "Montserrat", sans-serif;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.14em;
-      padding: 5px 12px;
-      border-radius: 8px;
-    }}
     .acs8-pain-list {{ display: flex; flex-direction: column; gap: 10px; }}
     .acs8-pain-item {{
       display: flex;
