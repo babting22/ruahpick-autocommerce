@@ -244,3 +244,70 @@ class TestSourcingFailSafeRules:
         decision = evaluate_candidate(candidate)
         assert decision.passed is False
         assert any("실시간 검증 실패" in r for r in decision.reject_reasons)
+
+    def test_rejects_overpriced_2_match_item_and_ultra_cheap_item(self, monkeypatch):
+        """동일상품이 2곳뿐이어도 무관한 고가 본체로 대체하지 않고 최저가(14,250원) 기준으로 즉시 차단."""
+        import app.adapters.markets as m
+
+        def _fake_enuri(q: str, full_product_name: str = "", timeout: int = 8):
+            return {
+                "ok": True,
+                "product_count": 26,
+                "seller_count": 2,
+                "prices": [14250, 14400],
+                "matched_prices": [14250, 14400],
+                "all_prices": [14250, 14400, 29300, 32000, 35000],
+                "has_exact_prices": True,
+            }
+
+        monkeypatch.setattr(m, "_query_enuri_live", _fake_enuri)
+        intel = m.query_market_price_intel("캔들 워머용 할로겐 유리 조명 전구 램프 3p 35W")
+        assert intel["has_exact_prices"] is True
+        assert intel["benchmark_price"] == 14250
+
+        bulb = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DOME-67964953",
+            raw_name="캔들 워머용 할로겐 유리 조명 전구 램프 3p 35W",
+            category="생활/디지털",
+            supply_price=14400,
+            supply_shipping_fee=3000,
+            stock_qty=150,
+            kc_cert_number="KC-SUPPLY-CERTIFIED",
+            market_seller_count=2,
+            market_benchmark_price=intel["benchmark_price"],
+        )
+        bulb_dec = evaluate_candidate(bulb)
+        assert bulb_dec.passed is False
+        assert any("바가지 공급가 차단" in r for r in bulb_dec.reject_reasons)
+
+        # 초저가 단품(900원 + 배송비 3,000원) + 시중가 미확인도 이중 차단
+        monkeypatch.setattr(
+            m,
+            "_query_enuri_live",
+            lambda q, full_product_name="", timeout=8: {
+                "ok": True,
+                "product_count": 6,
+                "seller_count": 2,
+                "prices": [],
+                "matched_prices": [],
+                "all_prices": [],
+                "has_exact_prices": False,
+            },
+        )
+        bottle = SupplierCandidate(
+            supplier_name="도매매",
+            supplier_product_code="DOME-70745057",
+            raw_name="롤러볼 향수공병 향수병 디퓨져공병",
+            category="생활/디지털",
+            supply_price=900,
+            supply_shipping_fee=3000,
+            stock_qty=150,
+            kc_cert_number="KC-SUPPLY-CERTIFIED",
+            market_seller_count=2,
+            market_benchmark_price=None,
+        )
+        bottle_dec = evaluate_candidate(bottle)
+        assert bottle_dec.passed is False
+        assert any("초저가 단품" in r for r in bottle_dec.reject_reasons)
+        assert any("시중 소매가 미확인" in r for r in bottle_dec.reject_reasons)

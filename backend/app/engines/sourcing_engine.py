@@ -191,11 +191,22 @@ def evaluate_candidate(
             "COUPANG": coupang_plan.to_dict(),
         }
 
-        # Rule 2.5: 시중 소매가 대비 바가지 공급가·역마진 원천 차단
+        # Rule 2.4: 무료배송 구조에 부적합한 초저가 단품(공급가 4,000원 미만 + 배송비 2,500원 이상) 차단
+        if is_live_wholesale and candidate.supply_price < 4000 and candidate.supply_shipping_fee >= 2500:
+            reasons.append(
+                f"초저가 단품 무료배송 부적합 차단: 공급가({candidate.supply_price:,}원) 대비 "
+                f"배송비({candidate.supply_shipping_fee:,}원) 비중 과다"
+            )
+
+        # Rule 2.5: 시중 소매가 대비 바가지 공급가·역마진·소비자가격 경쟁력 원천 차단
         benchmark_price = candidate.market_benchmark_price
         total_cost = candidate.supply_price + candidate.supply_shipping_fee
 
-        if benchmark_price is not None and benchmark_price > 0:
+        if is_live_wholesale and (benchmark_price is None or benchmark_price <= 0):
+            reasons.append(
+                "시중 소매가 미확인 차단: 시중 동일상품 가격을 검증할 수 없는 상품 안전 제외"
+            )
+        elif benchmark_price is not None and benchmark_price > 0:
             cost_ratio = total_cost / benchmark_price
             if total_cost >= benchmark_price:
                 reasons.append(
@@ -207,6 +218,16 @@ def evaluate_candidate(
                     f"가격 경쟁력 미달(바가지 원가): 매입총원가({total_cost:,}원)가 "
                     f"시중 소매가({benchmark_price:,}원)의 {cost_ratio * 100:.1f}%로 "
                     f"기준({max_cost_to_market_ratio * 100:.0f}% 이하) 초과"
+                )
+
+            # 소비자 최종 판매가(무료배송) 경쟁력 상한: 시중가(+2만원 미만 배송비 3,000원 감안)의 105% 초과 금지
+            market_delivered_cap = int(
+                (benchmark_price + (3000 if benchmark_price < 20000 else 0)) * 1.05
+            )
+            if naver_hook is not None and naver_hook > market_delivered_cap:
+                reasons.append(
+                    f"소비자 판매가 경쟁력 미달: 당사 무료배송가({naver_hook:,}원)가 "
+                    f"시중 동일상품 기준 상한({market_delivered_cap:,}원) 초과"
                 )
 
             ceiling_breakdown = calculate_profit_breakdown(

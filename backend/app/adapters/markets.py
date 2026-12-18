@@ -262,7 +262,7 @@ def _query_enuri_live(
         offer_cnt = max(1, int(offers.get("offerCount") or 1))
         offer_type = str(offers.get("@type") or "")
         price_val = int(offers.get("lowPrice") or offers.get("price") or 0)
-        if 1500 <= price_val <= 2_000_000:
+        if 300 <= price_val <= 2_000_000:
             all_item_prices.append(price_val)
 
         nm_toks = _extract_tokens(nm)
@@ -280,7 +280,7 @@ def _query_enuri_live(
 
         if is_identical:
             matched_sellers += offer_cnt
-            if 1500 <= price_val <= 2_000_000:
+            if 300 <= price_val <= 2_000_000:
                 matched_prices.append(price_val)
 
     # Effective identical-product seller count across up to 40 top Korean multi-mall listings:
@@ -296,16 +296,18 @@ def _query_enuri_live(
         max_offer = max((int(a or b) for a, b in offer_matches[:15]), default=0)
         seller_count = max(product_count, max_offer)
 
-    # Prefer prices from identical/near-identical items when >= 3 exist; else page prices
-    prices = matched_prices if len(matched_prices) >= 3 else all_item_prices
+    # CRITICAL: Even if only 1 or 2 identical sellers exist (blue-ocean!), NEVER discard
+    # matched_prices and fall back to unrelated category items (e.g. candle warmer bodies vs bulbs).
+    has_exact_prices = len(matched_prices) >= 1
+    prices = list(matched_prices) if has_exact_prices else list(all_item_prices)
     if not prices:
         raw_prices = re.findall(
-            r'\\"price\\"\s*:\s*(\d{4,7})|"price"\s*:\s*(\d{4,7})',
+            r'\\"price\\"\s*:\s*(\d{3,7})|"price"\s*:\s*(\d{3,7})',
             body,
         )
         for m1, m2 in raw_prices[:30]:
             val = int(m1 or m2)
-            if 1500 <= val <= 2_000_000:
+            if 300 <= val <= 2_000_000:
                 prices.append(val)
 
     return {
@@ -313,6 +315,9 @@ def _query_enuri_live(
         "product_count": product_count,
         "seller_count": seller_count,
         "prices": prices,
+        "matched_prices": matched_prices,
+        "all_prices": all_item_prices,
+        "has_exact_prices": has_exact_prices,
     }
 
 
@@ -381,27 +386,57 @@ def query_market_price_intel(
     Never returns fabricated/hashed seller counts; returns seller_count=None when live lookup fails.
     """
     settings = get_settings()
+    q6 = _extract_core_search_query(product_name, model_code=model_code, max_tokens=6)
     q4 = _extract_core_search_query(product_name, model_code=model_code, max_tokens=4)
     q3 = _extract_core_search_query(product_name, model_code=model_code, max_tokens=3)
 
-    used_query = q4
+    used_query = q6 or q4
     sources: list[str] = []
-    prices: list[int] = []
-    seller_count: int | None = None
+    exact_prices: list[int] = []
+    fallback_prices: list[int] = []
+    seller_counts: list[int] = []
 
-    # 1. Enuri live multi-mall comparison (SmartStore + Coupang + Open Markets)
-    enuri = _query_enuri_live(q4, full_product_name=product_name)
-    # Anti-false-zero check: if overly verbose 4-word title yielded 0 listings, verify with 3 core words
-    if enuri["ok"] and (enuri["seller_count"] or 0) == 0 and q3 and q3 != q4:
-        enuri_q3 = _query_enuri_live(q3, full_product_name=product_name)
-        if enuri_q3["ok"]:
-            enuri = enuri_q3
-            used_query = q3
+    # 1. Enuri live multi-mall comparison (SmartStore + Coupang + Gmarket + Auction + 11st + LotteON)
+    # Query precise 6-word title first (catches exact wholesale clones buried in broad 4-word results),
+    # then cross-check with 4-word query and take the conservative (higher seller count, lower exact price) merge.
+    queries_to_run: list[str] = []
+    if q6 and q6 != q4:
+        queries_to_run.append(q6)
+    if q4:
+        queries_to_run.append(q4)
 
-    if enuri["ok"]:
+    enuri_ok = False
+    for q in queries_to_run:
+        res = _query_enuri_live(q, full_product_name=product_name)
+        if not res["ok"]:
+            continue
+        enuri_ok = True
+        sc = res.get("seller_count")
+        if sc is not None:
+            seller_counts.append(int(sc))
+        mp = res.get("matched_prices") or []
+        if mp:
+            exact_prices.extend(mp)
+            used_query = q
+        elif not fallback_prices and res.get("prices"):
+            fallback_prices.extend(res["prices"])
+
+    # Anti-false-zero check: if both q6 and q4 yielded 0 identical sellers, verify with 3 core words
+    if enuri_ok and max(seller_counts, default=0) == 0 and q3 and q3 not in queries_to_run:
+        res_q3 = _query_enuri_live(q3, full_product_name=product_name)
+        if res_q3["ok"]:
+            sc3 = res_q3.get("seller_count")
+            if sc3 is not None:
+                seller_counts.append(int(sc3))
+            if res_q3.get("matched_prices"):
+                exact_prices.extend(res_q3["matched_prices"])
+                used_query = q3
+            elif not fallback_prices and res_q3.get("prices"):
+                fallback_prices.extend(res_q3["prices"])
+
+    seller_count: int | None = max(seller_counts) if seller_counts else None
+    if enuri_ok:
         sources.append("ENURI_LIVE")
-        seller_count = enuri["seller_count"]
-        prices.extend(enuri["prices"])
 
     # 2. Optional Coupang Partners direct API cross-check (if keys configured in .env)
     if settings.coupang_partners_access_key and settings.coupang_partners_secret_key:
@@ -414,9 +449,14 @@ def query_market_price_intel(
             sources.append("COUPANG_PARTNERS")
             cp_cnt = int(cp.get("seller_count") or 0)
             seller_count = cp_cnt if seller_count is None else max(seller_count, cp_cnt)
-            prices.extend(cp.get("prices") or [])
+            if cp.get("prices"):
+                exact_prices.extend(cp["prices"])
 
     source_label = "+".join(sources) if sources else "UNAVAILABLE"
+
+    # Prefer exact identical-product prices whenever even 1 exact match exists
+    use_exact = len(exact_prices) >= 1
+    prices = exact_prices if use_exact else fallback_prices
 
     if not prices:
         return {
@@ -427,14 +467,22 @@ def query_market_price_intel(
             "median_price": None,
             "sample_count": 0,
             "seller_count": seller_count,
+            "has_exact_prices": False,
         }
 
     sorted_prices = sorted(prices)
     n = len(sorted_prices)
-    # Trim extreme low bait prices (e.g. 2,000원 pouch/addon) by using 20th / 40th / 50th percentiles
-    low_price = sorted_prices[max(0, int(n * 0.20))]
-    benchmark_price = sorted_prices[max(0, int(n * 0.40))]
-    median_price = sorted_prices[n // 2]
+    if use_exact:
+        # Exact identical-product matches: use the true lowest price when <= 3 sellers exist,
+        # or 20th percentile when >= 4 sellers exist, so LotteON/Coupang low prices are NEVER masked.
+        low_price = sorted_prices[0]
+        benchmark_price = sorted_prices[0] if n <= 3 else sorted_prices[max(0, int(n * 0.20))]
+        median_price = sorted_prices[n // 2]
+    else:
+        # Category-level fallback for brand-new (0 identical sellers) items: conservative 20th/35th percentiles
+        low_price = sorted_prices[max(0, int(n * 0.20))]
+        benchmark_price = sorted_prices[max(0, int(n * 0.35))]
+        median_price = sorted_prices[n // 2]
 
     return {
         "query": used_query,
@@ -444,6 +492,7 @@ def query_market_price_intel(
         "median_price": median_price,
         "sample_count": n,
         "seller_count": seller_count,
+        "has_exact_prices": use_exact,
     }
 
 
