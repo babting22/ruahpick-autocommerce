@@ -1473,18 +1473,14 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
 
     bundle_discount = max(0, (product.hook_option_price * 2) - product.main_option_price)
 
-    def _img_html(sec_key: str, sec: dict[str, Any], badge: str = "") -> str:
+    def _img_html(sec_key: str, sec: dict[str, Any]) -> str:
         url = _resolve_section_image_url(sec_key, sec, builder_state)
         if not url:
             return ""
         ratio_str = str(sec.get("aspectRatio") or SECTION_META.get(sec_key, {}).get("defaultRatio") or "4:3")
         css_ratio = ratio_str.replace(":", " / ")
-        badge_tag = (
-            f'<span class="acs8-img-badge">{_esc(badge)}</span>' if badge else ""
-        )
         return (
             f'<div class="acs8-media" style="aspect-ratio:{_esc(css_ratio)};">'
-            f"{badge_tag}"
             f'<img src="{_esc(url)}" alt="{_esc(SECTION_META.get(sec_key, {}).get("name", sec_key))}" />'
             f"</div>"
         )
@@ -1528,7 +1524,7 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
           <span class="acs8-pill">1+1 합배송 {bundle_discount:,}원 즉시할인</span>
           {kc_pill}
         </div>
-        {_img_html("hero", b, "MAIN LOOKBOOK")}
+        {_img_html("hero", b)}
       </div>
       {editorial_block}
     </header>"""
@@ -1584,7 +1580,7 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
         <h2>{_esc(b.get("title", ""))}</h2>
         <p class="acs8-body">{_format_korean_prose(b.get("body", ""))}</p>
       </div>
-      {_img_html("quality", b, "DETAIL MACRO")}
+      {_img_html("quality", b)}
       {f'<div class="acs8-kws">{kw_html}</div>' if kw_html else ''}
     </section>"""
             )
@@ -1607,7 +1603,7 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
         <h2>{_esc(b.get("title", ""))}</h2>
       </div>
       <div class="acs8-grid-3">{steps_html}</div>
-      {_img_html("process", b, "STUDIO CHECK")}
+      {_img_html("process", b)}
     </section>"""
             )
 
@@ -1630,7 +1626,7 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
         <span class="acs8-kicker acs8-kicker-teal">{_esc(b.get("eyebrow", "DAILY LOOKBOOK"))}</span>
         <h2>{_esc(b.get("title", ""))}</h2>
       </div>
-      {_img_html("usage", b, "LIFESTYLE LOOK")}
+      {_img_html("usage", b)}
       <div class="acs8-tip-list">{tips_html}</div>
     </section>"""
             )
