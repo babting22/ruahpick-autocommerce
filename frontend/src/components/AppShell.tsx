@@ -231,7 +231,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <ul className="space-y-1 text-[11px] text-slate-400">
               <li>• 재고 5개 미만 자동 품절 락</li>
-              <li>• 순마진 18% 미만 역마진 락</li>
+              <li>• 순마진 5% 미만 역마진 락</li>
               <li>• 시중가 대비 바가지 원가 차단</li>
             </ul>
           </div>

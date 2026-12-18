@@ -270,12 +270,16 @@ def _query_enuri_live(
             continue
         nm_set = set(nm_toks)
 
-        # Full-title Jaccard similarity avoids search-query tautology:
-        # copy-paste wholesale listings score >= 0.45..0.95 while unrelated brands score ~0.15..0.30.
+        # Match identical items using BOTH Jaccard and Core-Token Recall:
+        # Recall >= 0.75 catches wholesale clones where sellers append 10+ extra SEO keywords
+        # (which previously inflated Jaccard's denominator and hid real competitors/low prices).
         inter = len(ref_set & nm_set)
         jaccard = inter / max(1, len(ref_set | nm_set))
-        is_identical = (jaccard >= 0.45) or (
-            offer_type == "AggregateOffer" and jaccard >= 0.30 and offer_cnt >= 5
+        recall = inter / max(1, len(ref_set))
+        is_identical = (
+            (jaccard >= 0.45)
+            or (len(ref_set) >= 3 and recall >= 0.75)
+            or (offer_type == "AggregateOffer" and jaccard >= 0.30 and offer_cnt >= 5)
         )
 
         if is_identical:

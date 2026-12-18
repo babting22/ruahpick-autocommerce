@@ -107,7 +107,7 @@ def evaluate_candidate(
     min_margin_rate: float = DEFAULT_TARGET_MARGIN_RATE,
     tax_type: TaxType | str = TaxType.GENERAL,
     max_competitors: int = 10,
-    max_cost_to_market_ratio: float = 0.70,
+    max_cost_to_market_ratio: float = 0.82,
 ) -> FilterDecision:
     """Evaluate a single supplier candidate against all Fail-Safe sourcing rules.
 
@@ -266,8 +266,8 @@ SOURCING_SCHEDULE_STATE_PATH = WORKSPACE_ROOT / "sourcing_schedule_state.json"
 SOURCING_CRITERIA_LABELS: list[str] = [
     "국내 빠른배송 (해외직구 차단)",
     "판매처 10곳 미만 블루오션",
-    "시중 소매가 70% 이하 (바가지 도매가 차단)",
-    "순마진율 25% 이상",
+    "시중 소매가 82% 이하 (바가지 도매가 차단)",
+    "순마진율 10% 이상 (원가·택배·스토어·카드수수료 제외)",
     "공급사 재고 50개 이상",
     "KC 안전인증 · 상표권 블랙리스트 검증",
 ]

@@ -178,7 +178,7 @@ export default function DashboardPage() {
             <KpiCard
               title="실질 순마진율"
               value={`${data.kpi.net_margin_rate.toFixed(1)}%`}
-              sub={data.kpi.net_margin_rate >= 18 ? "안전 (≥ 18%)" : "주의 (< 18%)"}
+              sub={data.kpi.net_margin_rate >= 10 ? "안전 (≥ 10%)" : "주의 (< 10%)"}
               icon={Percent}
               tone={data.kpi.net_margin_rate >= 18 ? "emerald" : "rose"}
             />
@@ -377,7 +377,7 @@ export default function DashboardPage() {
                     품절 임박 및 역마진 경고 리스트
                   </h2>
                   <p className="text-xs text-slate-500">
-                    재고 5개 미만 또는 순마진율 18% 미만 자동 감지 상품
+                    재고 5개 미만 또는 순마진율 5% 미만 자동 감지 상품
                   </p>
                 </div>
               </div>

@@ -27,7 +27,7 @@ export default function ProductsPage() {
   // Real-time Dynamic Pricing Simulator state
   const [supplyPrice, setSupplyPrice] = useState(11500);
   const [shippingFee, setShippingFee] = useState(3000);
-  const [targetMargin, setTargetMargin] = useState(25);
+  const [targetMargin, setTargetMargin] = useState(10);
   const [taxType, setTaxType] = useState<"GENERAL" | "SIMPLIFIED">("GENERAL");
   const [simResult, setSimResult] = useState<any>(null);
 
@@ -141,7 +141,7 @@ export default function ProductsPage() {
             트렌드 소싱 · 다이나믹 프라이싱 · 승인 관리
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            블루오션(&lt;10곳) · 시중가 70%↓(바가지 차단) · 순마진 25%↑ · 재고 50↑ · KC인증 · 매일 KST 00:00 자동 갱신
+            블루오션(&lt;10곳) · 시중가 82%↓(바가지 차단) · 순마진 10%↑(수수료·배송비 제외) · 재고 50↑ · KC인증 · 매일 KST 00:00 자동 갱신
           </p>
         </div>
 
@@ -418,7 +418,7 @@ export default function ProductsPage() {
                 </tr>
               ) : (
                 products.map((p) => {
-                  const lowMargin = p.expected_margin_rate < 18;
+                  const lowMargin = p.expected_margin_rate < 5;
                   const lowStock = p.stock_qty < 5;
                   const specsObj = (p.specs || {}) as Record<string, any>;
                   const sellerCount =

@@ -38,7 +38,7 @@ class TestSourcingFailSafeRules:
         assert decision.passed is True
         assert decision.reject_reasons == []
         assert decision.expected_margin_rate is not None
-        assert decision.expected_margin_rate >= 25.0
+        assert decision.expected_margin_rate >= 10.0
 
     def test_rejects_low_stock_49(self):
         candidate = SupplierCandidate(
@@ -90,7 +90,7 @@ class TestSourcingFailSafeRules:
         assert decision.passed is False
         assert any("금칙어/상표권" in r for r in decision.reject_reasons)
 
-    def test_rejects_when_market_benchmark_margin_below_25pct(self):
+    def test_rejects_when_market_benchmark_margin_below_10pct(self):
         candidate = SupplierCandidate(
             supplier_name="도매매",
             supplier_product_code="DM-LOW-MARGIN",
@@ -99,7 +99,7 @@ class TestSourcingFailSafeRules:
             supply_price=12000,
             supply_shipping_fee=3000,
             stock_qty=120,
-            market_benchmark_price=18000,  # ~10% margin -> fail
+            market_benchmark_price=17000,  # ~5% margin -> fail (< 10%)
         )
         decision = evaluate_candidate(candidate)
         assert decision.passed is False
@@ -150,18 +150,18 @@ class TestSourcingFailSafeRules:
         assert decision.passed is False
         assert any("바가지 공급가 차단" in r for r in decision.reject_reasons)
 
-    def test_rejects_overpriced_wholesale_exceeding_70pct_of_retail(self):
-        """매입총원가(15,000원)가 시중 소매가(19,000원)의 70%를 초과하면 가격 경쟁력 미달로 차단."""
+    def test_rejects_overpriced_wholesale_exceeding_82pct_of_retail(self):
+        """매입총원가(15,000원)가 시중 소매가(17,500원)의 82%를 초과하면 가격 경쟁력 미달로 차단."""
         candidate = SupplierCandidate(
             supplier_name="도매매",
-            supplier_product_code="DM-OVER-70",
+            supplier_product_code="DM-OVER-82",
             raw_name="스텐 보온 텀블러 900ml",
             category="주방용품",
             supply_price=12000,
             supply_shipping_fee=3000,
             stock_qty=120,
             market_seller_count=3,
-            market_benchmark_price=19000,
+            market_benchmark_price=17500,
         )
         decision = evaluate_candidate(candidate)
         assert decision.passed is False
@@ -185,7 +185,7 @@ class TestSourcingFailSafeRules:
         assert decision.passed is True
         assert decision.reject_reasons == []
         assert decision.expected_margin_rate is not None
-        assert decision.expected_margin_rate >= 25.0
+        assert decision.expected_margin_rate >= 10.0
 
     def test_midnight_catchup_detects_missed_kst_day_and_prevents_duplicates(self):
         from datetime import datetime

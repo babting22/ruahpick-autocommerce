@@ -27,13 +27,17 @@ class TaxType(str, Enum):
     SIMPLIFIED = "SIMPLIFIED"  # 간이과세자 (소매업 기준 실효 1.5% 부가세)
 
 
+# 네이버 스마트스토어 실효 수수료: 매출연동 2.0% + 카드/네이버페이 주문관리수수료 3.8% = 합계 5.8%
+NAVER_STORE_LINK_FEE_RATE = 0.020
+NAVER_CARD_PG_FEE_RATE = 0.038
+
 CHANNEL_FEE_RATES: dict[MarketChannel, float] = {
-    MarketChannel.NAVER: 0.058,    # 스마트스토어 5.8%
+    MarketChannel.NAVER: round(NAVER_STORE_LINK_FEE_RATE + NAVER_CARD_PG_FEE_RATE, 4),  # 0.058 (5.8%)
     MarketChannel.COUPANG: 0.108,  # 쿠팡 10.8%
 }
 
-DEFAULT_TARGET_MARGIN_RATE = 25.0      # Module 1 합격 기준 25%
-REVERSE_MARGIN_LOCK_THRESHOLD = 18.0   # Module 2 역마진 방어 락 18%
+DEFAULT_TARGET_MARGIN_RATE = 10.0     # 매입원가·택배비·네이버스토어/카드수수료·부가세 제외 실질 순마진 10%
+REVERSE_MARGIN_LOCK_THRESHOLD = 5.0   # 역마진 방어 락 5%
 SIMPLIFIED_VAT_EFFECTIVE_RATE = 0.015  # 간이과세자 소매업 (10% * 15% = 1.5%)
 
 

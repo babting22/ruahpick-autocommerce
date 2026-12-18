@@ -80,20 +80,20 @@ class TestHookAndMainOptionStructuring:
         coupang = plans["COUPANG"]
 
         assert coupang.hook_option.sale_price > naver.hook_option.sale_price
-        assert coupang.hook_option.net_margin_rate >= 25.0
-        assert naver.hook_option.net_margin_rate >= 25.0
+        assert coupang.hook_option.net_margin_rate >= 10.0
+        assert naver.hook_option.net_margin_rate >= 10.0
 
 
 class TestReverseMarginFailSafeLock:
-    def test_triggers_warning_and_auto_reprice_below_18pct(self):
-        # 최초 공급가 10,000 + 배송비 3,000 기준 네이버 미끼가 산출 (약 19,500원, 마진 25%)
-        initial = build_channel_pricing_plan(10000, 3000, MarketChannel.NAVER, 25.0)
+    def test_triggers_warning_and_auto_reprice_below_lock_threshold(self):
+        # 최초 공급가 10,000 + 배송비 3,000 기준 네이버 미끼가 산출 (10% 순마진)
+        initial = build_channel_pricing_plan(10000, 3000, MarketChannel.NAVER, 10.0)
         hook_price = initial.hook_option.sale_price
 
-        # 공급가가 10,000 -> 11,800원으로 상승 (마진율 18% 미만 하락)
+        # 공급가가 10,000 -> 11,200원으로 상승 (마진율 5% 미만 하락)
         lock = evaluate_reverse_margin_lock(
             current_hook_price=hook_price,
-            new_supply_price=11800,
+            new_supply_price=11200,
             new_supply_shipping_fee=3000,
             channel=MarketChannel.NAVER,
         )
@@ -105,7 +105,7 @@ class TestReverseMarginFailSafeLock:
         assert "역마진 방어 락 발동" in lock.warning_message
 
     def test_triggers_halt_sale_on_extreme_cost_spike(self):
-        initial = build_channel_pricing_plan(10000, 3000, MarketChannel.COUPANG, 25.0)
+        initial = build_channel_pricing_plan(10000, 3000, MarketChannel.COUPANG, 10.0)
         hook_price = initial.hook_option.sale_price
 
         # 공급가 급등 (10,000 -> 15,000): 필요 인상폭이 20% 초과하므로 HALT_SALE 권고
@@ -119,12 +119,12 @@ class TestReverseMarginFailSafeLock:
         assert lock.recommended_action == "HALT_SALE"
         assert lock.price_increase_pct > 20.0
 
-    def test_keeps_price_when_margin_remains_above_18pct(self):
-        initial = build_channel_pricing_plan(10000, 3000, MarketChannel.NAVER, 25.0)
-        # 소폭 인상 (10,000 -> 10,500): 순마진율 22%대 유지 -> KEEP
+    def test_keeps_price_when_margin_remains_above_lock_threshold(self):
+        initial = build_channel_pricing_plan(10000, 3000, MarketChannel.NAVER, 10.0)
+        # 소폭 인상 (10,000 -> 10,300): 순마진율 8%대 유지 -> KEEP
         lock = evaluate_reverse_margin_lock(
             current_hook_price=initial.hook_option.sale_price,
-            new_supply_price=10500,
+            new_supply_price=10300,
             new_supply_shipping_fee=3000,
             channel=MarketChannel.NAVER,
         )
