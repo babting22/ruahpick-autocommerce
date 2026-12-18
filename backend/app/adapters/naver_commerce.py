@@ -638,7 +638,7 @@ class NaverCommerceClient:
         }
 
         addon_label = (
-            f"동일 상품 1개 추가 (1+1 합배송 {bundle_discount:,}원 할인)"
+            f"동일 상품 1개 추가 (1+1 합배송 {bundle_discount}원 할인)"
             if bundle_discount > 0
             else "동일 상품 1개 추가 (1+1 합배송)"
         )
