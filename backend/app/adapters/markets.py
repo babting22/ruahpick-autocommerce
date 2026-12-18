@@ -246,16 +246,10 @@ def _query_enuri_live(
     product_count = int(pc_matches[0][0] or pc_matches[0][1]) if pc_matches else 0
 
     items = _parse_enuri_item_list(body)
-    ref_tokens = _extract_tokens(full_product_name or search_kw)[:6]
+    ref_tokens = _extract_tokens(full_product_name or search_kw)[:10]
     ref_set = set(ref_tokens)
-    # Detect specific alphanumeric model tokens (e.g. D103, P3, X7, S200) or size/capacity tokens (2L, 56L, 90cm)
-    model_tokens = [
-        t for t in ref_tokens
-        if re.search(r"[a-z]", t) and re.search(r"\d", t) and len(t) >= 2
-    ]
 
     matched_sellers = 0
-    matched_count = 0
     matched_prices: list[int] = []
     all_item_prices: list[int] = []
 
@@ -266,49 +260,34 @@ def _query_enuri_live(
         nm = str(item.get("name") or "")
         offers = item.get("offers") if isinstance(item.get("offers"), dict) else {}
         offer_cnt = max(1, int(offers.get("offerCount") or 1))
+        offer_type = str(offers.get("@type") or "")
         price_val = int(offers.get("lowPrice") or offers.get("price") or 0)
         if 1500 <= price_val <= 2_000_000:
             all_item_prices.append(price_val)
 
         nm_toks = _extract_tokens(nm)
-        if not nm_toks or not ref_tokens:
+        if not nm_toks or not ref_set:
             continue
         nm_set = set(nm_toks)
 
-        # Exact model-code hit OR strong identical-product title similarity (high token overlap + Jaccard)
-        model_hit = any(mt in nm_toks or any(mt in nt for nt in nm_toks) for mt in model_tokens)
-        overlap = sum(
-            1 for rt in ref_tokens
-            if any(rt == nt or (len(rt) >= 2 and (rt in nt or nt in rt)) for nt in nm_toks)
-        )
-        union_size = max(1, len(ref_set | nm_set))
-        jaccard = overlap / union_size
-        coverage = overlap / max(1, len(ref_tokens))
-
-        # Identical product criterion:
-        # - Exact model code match, OR
-        # - At least 4 overlapping tokens (copy-paste wholesale title), OR
-        # - High coverage (>= 65%) AND solid Jaccard similarity (>= 0.35)
-        is_identical = (
-            model_hit
-            or overlap >= 4
-            or (overlap >= 3 and coverage >= 0.65 and jaccard >= 0.35)
-            or (len(ref_tokens) <= 3 and overlap >= 2 and jaccard >= 0.45)
+        # Full-title Jaccard similarity avoids search-query tautology:
+        # copy-paste wholesale listings score >= 0.45..0.95 while unrelated brands score ~0.15..0.30.
+        inter = len(ref_set & nm_set)
+        jaccard = inter / max(1, len(ref_set | nm_set))
+        is_identical = (jaccard >= 0.45) or (
+            offer_type == "AggregateOffer" and jaccard >= 0.30 and offer_cnt >= 5
         )
 
         if is_identical:
-            matched_count += 1
             matched_sellers += offer_cnt
             if 1500 <= price_val <= 2_000_000:
                 matched_prices.append(price_val)
 
-    # Effective identical-product seller count:
-    # Page 1 itemListElement already contains up to 18~40 top matching listings with offerCounts.
-    # Only escalate to full productCount when nearly the entire page (>= 80% of >= 15 items) is
-    # literally copy-paste identical listings (e.g. sunflower mat 60곳, 3rd-gen diatomite mat 734곳).
+    # Effective identical-product seller count across up to 40 top Korean multi-mall listings:
+    # - Uses exact identical-item seller sum (AggregateOffer offerCounts + single store listings)
+    # - When product_count is tiny (<= 5) and matched_sellers == 0, keep product_count for transparency
     if items:
-        match_ratio = matched_count / max(1, len(items))
-        if len(items) >= 15 and match_ratio >= 0.80 and product_count > matched_sellers:
+        if matched_sellers == 0 and 0 < product_count <= 5:
             seller_count = product_count
         else:
             seller_count = matched_sellers
