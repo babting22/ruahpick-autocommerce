@@ -31,9 +31,23 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://babting22.github.io",
+    ],
+    allow_origin_regex=r"https://.*\.(github\.io|trycloudflare\.com|vercel\.app)",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
 @app.middleware("http")
 async def add_private_network_access_header(request: Request, call_next):
-    # Support Chrome/Edge Private Network Access so https://babting22.github.io can call local PC FastAPI
+    # Registered AFTER CORSMiddleware so it runs OUTERMOST and intercepts Chrome PNA preflight first!
     if request.method == "OPTIONS" and request.headers.get("access-control-request-private-network") == "true":
         origin = request.headers.get("origin", "*")
         headers = {
@@ -48,20 +62,6 @@ async def add_private_network_access_header(request: Request, call_next):
     if request.headers.get("access-control-request-private-network") == "true":
         response.headers["Access-Control-Allow-Private-Network"] = "true"
     return response
-
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "https://babting22.github.io",
-    ],
-    allow_origin_regex=r"https://.*\.(github\.io|trycloudflare\.com|vercel\.app)",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 app.include_router(dashboard.router)
 app.include_router(products.router)
