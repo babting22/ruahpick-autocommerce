@@ -23,6 +23,7 @@ export default function ProductsPage() {
   const [scheduleStatus, setScheduleStatus] = useState<SourcingScheduleStatus | null>(null);
   const [sourcingResult, setSourcingResult] = useState<any>(null);
   const [runningSourcing, setRunningSourcing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Real-time Dynamic Pricing Simulator state
   const [supplyPrice, setSupplyPrice] = useState(11500);
@@ -64,6 +65,7 @@ export default function ProductsPage() {
 
   const handleRunSourcing = async (overrideKeywords?: string[], autoSelect = false) => {
     setRunningSourcing(true);
+    setActionError(null);
     try {
       const parsed = overrideKeywords
         ? overrideKeywords
@@ -77,6 +79,8 @@ export default function ProductsPage() {
         setKeyword(res.keywords.join(", "));
       }
       await Promise.all([loadProducts(), loadScheduleStatus()]);
+    } catch (err: any) {
+      setActionError(err?.message || "소싱 실행 중 오류가 발생했습니다.");
     } finally {
       setRunningSourcing(false);
     }
@@ -84,6 +88,7 @@ export default function ProductsPage() {
 
   const handleRunMidnightNow = async () => {
     setRunningSourcing(true);
+    setActionError(null);
     try {
       const res = await api.runMidnightSourcingNow();
       if (res.sourcing) {
@@ -93,44 +98,70 @@ export default function ProductsPage() {
         }
       }
       await Promise.all([loadProducts(), loadScheduleStatus()]);
+    } catch (err: any) {
+      setActionError(err?.message || "자정 자동 사이클 실행 중 오류가 발생했습니다.");
     } finally {
       setRunningSourcing(false);
     }
   };
 
   const handleSimulate = async () => {
-    const res = await api.simulatePricing({
-      supply_price: Number(supplyPrice),
-      supply_shipping_fee: Number(shippingFee),
-      target_margin_rate: Number(targetMargin),
-      tax_type: taxType,
-    });
-    setSimResult(res);
+    setActionError(null);
+    try {
+      const res = await api.simulatePricing({
+        supply_price: Number(supplyPrice),
+        supply_shipping_fee: Number(shippingFee),
+        target_margin_rate: Number(targetMargin),
+        tax_type: taxType,
+      });
+      setSimResult(res);
+    } catch (err: any) {
+      setActionError(err?.message || "마진 시뮬레이션 오류");
+    }
   };
 
   const handleStatusChange = async (
     productId: string,
     status: "ACTIVE" | "HALTED" | "PENDING"
   ) => {
-    await api.updateProductStatus(productId, status);
-    await loadProducts();
+    setActionError(null);
+    try {
+      await api.updateProductStatus(productId, status);
+      await loadProducts();
+    } catch (err: any) {
+      setActionError(err?.message || "상품 상태 변경 오류");
+    }
   };
 
   const handleDeleteProduct = async (product: ProductItem) => {
-    await api.deleteProduct(product.id);
-    await loadProducts();
+    setActionError(null);
+    try {
+      await api.deleteProduct(product.id);
+      await loadProducts();
+    } catch (err: any) {
+      setActionError(err?.message || "상품 삭제 오류");
+    }
   };
 
   const handleCleanupNonActive = async () => {
-    await api.cleanupNonActiveProducts();
-    await loadProducts();
+    setActionError(null);
+    try {
+      await api.cleanupNonActiveProducts();
+      await loadProducts();
+    } catch (err: any) {
+      setActionError(err?.message || "비활성 상품 정리 오류");
+    }
   };
 
   const handleSimulateCostSpike = async (p: ProductItem) => {
-    // Demonstrate 18% Reverse-Margin Fail-Safe Lock by raising supply price +25%
-    const spikedCost = Math.round(p.supply_price * 1.25);
-    await api.repriceProduct(p.id, spikedCost, p.supply_shipping_fee);
-    await loadProducts();
+    setActionError(null);
+    try {
+      const spikedCost = Math.round(p.supply_price * 1.25);
+      await api.repriceProduct(p.id, spikedCost, p.supply_shipping_fee);
+      await loadProducts();
+    } catch (err: any) {
+      setActionError(err?.message || "원가 급등 시뮬레이션 오류");
+    }
   };
 
   return (
@@ -161,10 +192,28 @@ export default function ProductsPage() {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 shadow-sm"
           >
             <RefreshCw className={`w-4 h-4 ${runningSourcing ? "animate-spin" : ""}`} />
-            <span>소싱 엔진 실행</span>
+            <span>{runningSourcing ? "소싱 분석 중..." : "소싱 엔진 실행"}</span>
           </button>
         </div>
       </div>
+
+      {actionError && (
+        <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl p-4 flex items-start justify-between gap-3 text-sm">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold">실행 안내</div>
+              <div className="text-xs text-amber-800 mt-0.5 leading-relaxed">{actionError}</div>
+            </div>
+          </div>
+          <button
+            onClick={() => setActionError(null)}
+            className="text-xs font-bold text-amber-700 hover:text-amber-950 shrink-0"
+          >
+            닫기
+          </button>
+        </div>
+      )}
 
       {/* Automated KST 00:00 Criteria-Keyword Schedule Banner */}
       {scheduleStatus && (

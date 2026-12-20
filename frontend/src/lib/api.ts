@@ -11,6 +11,10 @@ export const STATIC_AUTH_HASH =
   "603c14500dd4bb4f6624257ddda93d315fae4e786a65628e8d8087c6e872db4c";
 
 const ENV_API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+const LOCAL_PC_BACKEND = "http://127.0.0.1:8000";
+
+let autoLocalProbePromise: Promise<string | null> | null = null;
+let autoLocalBackendUrl: string | null = null;
 
 export function getLiveApiBase(): string {
   if (typeof window !== "undefined") {
@@ -28,6 +32,55 @@ export function setLiveApiBase(url: string): void {
   } else {
     window.localStorage.removeItem(LIVE_API_STORAGE_KEY);
   }
+  autoLocalProbePromise = null;
+  autoLocalBackendUrl = null;
+}
+
+async function probeLocalPcBackend(): Promise<string | null> {
+  if (typeof window === "undefined" || !IS_STATIC_MODE) return null;
+  if (getLiveApiBase()) return getLiveApiBase();
+  if (!autoLocalProbePromise) {
+    autoLocalProbePromise = (async () => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 1200);
+      try {
+        const res = await fetch(`${LOCAL_PC_BACKEND}/health`, {
+          method: "GET",
+          mode: "cors",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          autoLocalBackendUrl = LOCAL_PC_BACKEND;
+          return LOCAL_PC_BACKEND;
+        }
+      } catch {
+        // Not on user's PC or local backend is off -> snapshot mode
+      } finally {
+        window.clearTimeout(timer);
+      }
+      autoLocalBackendUrl = null;
+      return null;
+    })();
+  }
+  return autoLocalProbePromise;
+}
+
+export async function detectLiveConnectionMode(): Promise<
+  "CUSTOM_LIVE" | "LOCAL_PC_LIVE" | "SNAPSHOT"
+> {
+  if (!IS_STATIC_MODE) return "CUSTOM_LIVE";
+  if (getLiveApiBase()) return "CUSTOM_LIVE";
+  const local = await probeLocalPcBackend();
+  return local ? "LOCAL_PC_LIVE" : "SNAPSHOT";
+}
+
+async function resolveActiveApiBase(): Promise<string> {
+  const explicit = getLiveApiBase();
+  if (explicit) return explicit;
+  if (!IS_STATIC_MODE) return "";
+  const local = await probeLocalPcBackend();
+  return local || "";
 }
 
 export const API_BASE = ENV_API_BASE;
@@ -285,9 +338,10 @@ export async function getStaticSnapshot(): Promise<StaticSnapshotData> {
   return snapshotCache;
 }
 
-function shouldUseStaticSnapshot(): boolean {
+async function shouldUseStaticSnapshot(): Promise<boolean> {
   if (!IS_STATIC_MODE) return false;
-  return !getLiveApiBase();
+  const activeBase = await resolveActiveApiBase();
+  return !activeBase;
 }
 
 function simulatePricingLocally(payload: {
@@ -362,11 +416,11 @@ function simulatePricingLocally(payload: {
 }
 
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const base = getLiveApiBase();
+  const base = await resolveActiveApiBase();
   const isWrite = Boolean(options?.method && options.method !== "GET");
   if (IS_STATIC_MODE && !base && isWrite) {
     throw new Error(
-      "GitHub Pages 조회 모드입니다. 실시간 소싱·스마트스토어 등록을 실행하려면 좌측 [라이브 서버 연결]에 백엔드 주소를 입력하거나 로컬 PC에서 실행해 주세요."
+      "현재 GitHub Pages 조회 전용 모드입니다(연결된 라이브 백엔드 없음). PC에서 백엔드가 켜져 있으면 자동 연결되며, 모바일/외부에서 실행하려면 좌측 [라이브 서버 연결 설정]에 백엔드 주소를 입력해 주세요."
     );
   }
   const res = await fetch(`${base}${path}`, {
@@ -390,7 +444,7 @@ export function formatKRW(val: number): string {
 
 export const api = {
   getDashboardSummary: async (period: "daily" | "weekly" | "monthly" = "monthly") => {
-    if (shouldUseStaticSnapshot()) {
+    if (await shouldUseStaticSnapshot()) {
       const snap = await getStaticSnapshot();
       return snap.dashboards[period] || snap.dashboards.monthly;
     }
@@ -413,7 +467,7 @@ export const api = {
   getProducts: async (status?: string) => {
     const filterItems = (items: ProductItem[]) =>
       status ? items.filter((p) => p.status === status) : items;
-    if (shouldUseStaticSnapshot()) {
+    if (await shouldUseStaticSnapshot()) {
       const snap = await getStaticSnapshot();
       return filterItems(snap.products);
     }
@@ -430,7 +484,7 @@ export const api = {
     }
   },
   getSourcingScheduleStatus: async () => {
-    if (shouldUseStaticSnapshot()) {
+    if (await shouldUseStaticSnapshot()) {
       const snap = await getStaticSnapshot();
       return snap.sourcing_schedule;
     }
@@ -468,7 +522,7 @@ export const api = {
     tax_type: "GENERAL" | "SIMPLIFIED";
     current_hook_price?: number;
   }) => {
-    if (shouldUseStaticSnapshot()) {
+    if (await shouldUseStaticSnapshot()) {
       return simulatePricingLocally(payload);
     }
     try {
@@ -512,7 +566,7 @@ export const api = {
     }),
 
   getContent: async (productId: string) => {
-    if (shouldUseStaticSnapshot()) {
+    if (await shouldUseStaticSnapshot()) {
       const snap = await getStaticSnapshot();
       const hit = snap.contents[productId];
       if (!hit) throw new Error("아직 상세페이지가 생성되지 않은 상품입니다.");
@@ -583,10 +637,10 @@ export const api = {
       body: JSON.stringify(payload || { display_status: "ON" }),
     }),
   getExcelExportUrl: (profile: "SABANGNET" | "FLEXG") =>
-    `${getLiveApiBase()}/api/contents/export/excel?profile=${profile}`,
+    `${getLiveApiBase() || autoLocalBackendUrl || ""}/api/contents/export/excel?profile=${profile}`,
 
   getOrders: async () => {
-    if (shouldUseStaticSnapshot()) {
+    if (await shouldUseStaticSnapshot()) {
       const snap = await getStaticSnapshot();
       return snap.orders;
     }
@@ -608,7 +662,7 @@ export const api = {
     apiFetch<any>("/api/orders/worker/tracking-sync", { method: "POST" }),
 
   getCSTickets: async () => {
-    if (shouldUseStaticSnapshot()) {
+    if (await shouldUseStaticSnapshot()) {
       const snap = await getStaticSnapshot();
       return snap.cs_tickets;
     }

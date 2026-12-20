@@ -16,6 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  detectLiveConnectionMode,
   getLiveApiBase,
   getStaticSnapshot,
   IS_STATIC_MODE,
@@ -38,6 +39,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const [authReady, setAuthReady] = useState(!IS_STATIC_MODE || isLoginRoute);
   const [liveApiUrl, setLiveApiUrl] = useState("");
+  const [connMode, setConnMode] = useState<"CUSTOM_LIVE" | "LOCAL_PC_LIVE" | "SNAPSHOT">("SNAPSHOT");
   const [snapshotTime, setSnapshotTime] = useState<string | null>(null);
   const [showServerModal, setShowServerModal] = useState(false);
   const [serverDraft, setServerDraft] = useState("");
@@ -46,6 +48,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     if (!IS_STATIC_MODE) return;
     setLiveApiUrl(getLiveApiBase());
     setServerDraft(getLiveApiBase());
+    detectLiveConnectionMode().then(setConnMode).catch(() => {});
     getStaticSnapshot()
       .then((s) => setSnapshotTime(s.exported_at_kst || null))
       .catch(() => {});
@@ -111,11 +114,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <div className="font-bold text-sm truncate">Auto-Commerce</div>
               {IS_STATIC_MODE && (
                 <div className="text-[10px] text-sky-300 truncate">
-                  {liveApiUrl
+                  {connMode === "CUSTOM_LIVE"
                     ? "라이브 서버 연결됨"
+                    : connMode === "LOCAL_PC_LIVE"
+                    ? "PC 라이브 백엔드 자동 연결"
                     : snapshotTime
-                    ? `GitHub 동기화 · ${snapshotTime}`
-                    : "GitHub Pages 고정 접속"}
+                    ? `스냅샷 조회 · ${snapshotTime}`
+                    : "GitHub Pages 조회 모드"}
                 </div>
               )}
             </div>
@@ -203,13 +208,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <div className="p-4 m-3 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 space-y-3">
           {IS_STATIC_MODE && (
             <div className="pb-2.5 border-b border-slate-800 space-y-1.5">
-              <div className="flex items-center gap-1.5 font-semibold text-sky-400">
+              <div
+                className={`flex items-center gap-1.5 font-semibold ${
+                  connMode === "SNAPSHOT" ? "text-sky-400" : "text-emerald-400"
+                }`}
+              >
                 <Cloud className="w-3.5 h-3.5" />
                 <span>
-                  {liveApiUrl ? "라이브 API 연결됨" : "GitHub Pages 고정 모드"}
+                  {connMode === "CUSTOM_LIVE"
+                    ? "라이브 API 연결됨"
+                    : connMode === "LOCAL_PC_LIVE"
+                    ? "PC 라이브 서버 자동 연결"
+                    : "GitHub Pages 조회 모드"}
                 </span>
               </div>
-              {snapshotTime && !liveApiUrl && (
+              {snapshotTime && connMode === "SNAPSHOT" && (
                 <div className="text-[11px] text-slate-400">
                   최신 동기화: {snapshotTime}
                 </div>
