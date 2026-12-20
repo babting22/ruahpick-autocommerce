@@ -380,13 +380,95 @@ def _query_coupang_partners_live(
         return None
 
 
+def _query_lotteon_live(
+    search_kw: str,
+    full_product_name: str = "",
+    timeout: int = 8,
+) -> dict[str, Any]:
+    """Query LotteON live SSR search results for independent Korean retail price cross-checking.
+
+    Note: Danawa (danawa.com) currently returns HTTP 403 to server HTTP clients, so LotteON SSR
+    provides a reliable, unblocked second Korean retail source alongside Enuri Multi-Mall.
+    """
+    import re
+    import urllib.parse
+    import urllib.request
+
+    if not search_kw.strip():
+        return {"ok": False, "seller_count": None, "matched_prices": [], "all_prices": []}
+
+    enc_kw = urllib.parse.quote(search_kw)
+    url = f"https://www.lotteon.com/search/search/search.ecn?render=search&platform=pc&q={enc_kw}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "ko-KR,ko;q=0.9",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read().decode("utf-8", errors="ignore")
+    except Exception as e:
+        print(f"_query_lotteon_live error ({search_kw}): {e}")
+        return {"ok": False, "seller_count": None, "matched_prices": [], "all_prices": []}
+
+    ref_tokens = _extract_tokens(full_product_name or search_kw)[:10]
+    ref_set = set(ref_tokens)
+
+    # Extract SSR product blocks containing spdNm + price / discountPrice
+    item_pattern = re.compile(
+        r'"spdNm"\s*:\s*"([^"]{2,160})"[^{}]{0,600}?"price"\s*:\s*(\d{3,7})(?:[^{}]{0,120}?"discountPrice"\s*:\s*(\d{3,7}))?',
+        re.S,
+    )
+    matched_sellers = 0
+    matched_prices: list[int] = []
+    all_prices: list[int] = []
+    seen_pairs: set[tuple[str, int]] = set()
+
+    for m in item_pattern.finditer(body):
+        nm = m.group(1).strip()
+        p_orig = int(m.group(2) or 0)
+        p_disc = int(m.group(3) or 0)
+        price_val = p_disc if (300 <= p_disc <= 2_000_000) else p_orig
+        if not (300 <= price_val <= 2_000_000):
+            continue
+        pair = (nm, price_val)
+        if pair in seen_pairs:
+            continue
+        seen_pairs.add(pair)
+        all_prices.append(price_val)
+
+        nm_toks = _extract_tokens(nm)
+        if not nm_toks or not ref_set:
+            continue
+        nm_set = set(nm_toks)
+        inter = len(ref_set & nm_set)
+        jaccard = inter / max(1, len(ref_set | nm_set))
+        recall = inter / max(1, len(ref_set))
+        if (jaccard >= 0.45) or (len(ref_set) >= 3 and recall >= 0.75):
+            matched_sellers += 1
+            matched_prices.append(price_val)
+
+    return {
+        "ok": True,
+        "seller_count": matched_sellers,
+        "matched_prices": matched_prices,
+        "all_prices": all_prices,
+    }
+
+
 def query_market_price_intel(
     product_name: str,
     model_code: str = "",
 ) -> dict[str, Any]:
-    """Query live Korean retail prices & real seller counts (Enuri Multi-Mall + optional Coupang Partners).
+    """Query live Korean retail prices & real seller counts (Enuri + LotteON + optional Coupang Partners).
 
-    Enuri aggregates SmartStore, Coupang, Gmarket, Auction, 11st, and LotteON with zero API key needed.
+    Cross-checks Enuri Multi-Mall and LotteON SSR with zero API key needed, taking the conservative
+    higher identical-seller count and lower identical-product retail price across platforms.
     Never returns fabricated/hashed seller counts; returns seller_count=None when live lookup fails.
     """
     settings = get_settings()
@@ -438,11 +520,26 @@ def query_market_price_intel(
             elif not fallback_prices and res_q3.get("prices"):
                 fallback_prices.extend(res_q3["prices"])
 
-    seller_count: int | None = max(seller_counts) if seller_counts else None
     if enuri_ok:
         sources.append("ENURI_LIVE")
 
-    # 2. Optional Coupang Partners direct API cross-check (if keys configured in .env)
+    # 2. LotteON live SSR cross-check (catches low open-market prices missed by Enuri)
+    lotte_q = q4 or q6
+    if lotte_q:
+        lo = _query_lotteon_live(lotte_q, full_product_name=product_name)
+        if lo["ok"]:
+            sources.append("LOTTEON_LIVE")
+            lo_sc = lo.get("seller_count")
+            if lo_sc is not None:
+                seller_counts.append(int(lo_sc))
+            if lo.get("matched_prices"):
+                exact_prices.extend(lo["matched_prices"])
+            elif not fallback_prices and lo.get("all_prices"):
+                fallback_prices.extend(lo["all_prices"])
+
+    seller_count: int | None = max(seller_counts) if seller_counts else None
+
+    # 3. Optional Coupang Partners direct API cross-check (if keys configured in .env)
     if settings.coupang_partners_access_key and settings.coupang_partners_secret_key:
         cp = _query_coupang_partners_live(
             used_query,
