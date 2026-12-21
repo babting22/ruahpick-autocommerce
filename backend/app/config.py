@@ -53,8 +53,8 @@ class Settings(BaseSettings):
     coupang_partners_secret_key: str = ""
 
     # Pricing & Fail-Safe Thresholds
-    default_target_margin_rate: float = 25.0
-    reverse_margin_lock_threshold: float = 18.0
+    default_target_margin_rate: float = 10.0
+    reverse_margin_lock_threshold: float = 5.0
     min_sourcing_stock_qty: int = 50
     low_stock_out_of_stock_threshold: int = 5
     max_market_seller_count: int = 10  # 블루오션 검증: 동일 상품 판매처 10곳 미만

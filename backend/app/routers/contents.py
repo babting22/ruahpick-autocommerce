@@ -273,8 +273,26 @@ def publish_to_naver_smartstore(
     db.commit()
     db.refresh(product)
 
+    from app.adapters.notifications import send_telegram_alert
+
+    action_kr = "신규 등록" if result.get("status") == "PUBLISHED" else "수정 업데이트"
+    tg_msg = (
+        f"📦 상품명: {result.get('product_title') or product.product_name}\n"
+        f"🏷️ 카테고리: {result.get('category_name') or '-'}\n"
+        f"💰 단품 무료배송가: {int(result.get('sale_price') or 0):,}원 (1+1 합배송 {int(result.get('bundle_option_price') or 0):,}원)\n"
+        f"🖼️ 상세 통이미지: {result.get('detail_slice_count', 0)}슬라이스 / 원상품번호 #{result.get('origin_product_no')}\n"
+        f"🔗 스마트스토어 관리: {result.get('seller_center_url') or '-'}\n"
+        f"👉 스튜디오: https://babting22.github.io/ruahpick-autocommerce/content/"
+    )
+    tg = send_telegram_alert(
+        title=f"스마트스토어 상품 {action_kr} 완료",
+        message=tg_msg,
+        severity="SUCCESS",
+    )
+
     return {
         "product_id": product.id,
+        "telegram_notified": tg.success,
         **result,
     }
 

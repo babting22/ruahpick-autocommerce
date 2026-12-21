@@ -132,10 +132,25 @@ def collect_and_place_orders(
             ordered_ids.append(o.market_order_id)
 
     db.commit()
+    telegram_sent = False
+    if ordered_ids:
+        total_rev = sum(o.sale_amount for o in new_orders if o.market_order_id in ordered_ids)
+        total_profit = sum(o.net_profit for o in new_orders if o.market_order_id in ordered_ids)
+        dispatch = send_telegram_alert(
+            title=f"자동 발주 전송 완료 ({len(ordered_ids)}건)",
+            message=(
+                f"🧾 주문번호: {', '.join(ordered_ids[:5])}\n"
+                f"💰 총 매출액: {total_rev:,}원 / 예상 순이익: {total_profit:,}원\n"
+                f"👉 발주 관제: https://babting22.github.io/ruahpick-autocommerce/cs-orders/"
+            ),
+            severity="SUCCESS",
+        )
+        telegram_sent = dispatch.success
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "processed_count": len(ordered_ids),
         "ordered_ids": ordered_ids,
+        "telegram_notified": telegram_sent,
     }
 
 
@@ -156,10 +171,27 @@ def sync_tracking_and_ship(
             shipped_ids.append(o.market_order_id)
 
     db.commit()
+    telegram_sent = False
+    if shipped_ids:
+        tracking_lines = [
+            f"• {o.market_order_id}: {o.tracking_number}"
+            for o in pending_shipments
+            if o.market_order_id in shipped_ids
+        ][:5]
+        dispatch = send_telegram_alert(
+            title=f"송장 자동 등록 및 출고 완료 ({len(shipped_ids)}건)",
+            message=(
+                "\n".join(tracking_lines)
+                + "\n👉 배송 관제: https://babting22.github.io/ruahpick-autocommerce/cs-orders/"
+            ),
+            severity="INFO",
+        )
+        telegram_sent = dispatch.success
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "shipped_count": len(shipped_ids),
         "shipped_ids": shipped_ids,
+        "telegram_notified": telegram_sent,
     }
 
 
@@ -254,7 +286,7 @@ def run_midnight_auto_sourcing_cycle(
                 f"전일 미승인 만료: {expired_count}건 / 스캔: {sourcing_res['total_scanned']}건 / "
                 f"통과: {sourcing_res['approved_count']}건 / 자동 폐기: {sourcing_res['rejected_count']}건"
             ),
-            telegram_sent=False,
+            telegram_sent=bool(sourcing_res.get("telegram_notified")),
         )
     )
     db.commit()

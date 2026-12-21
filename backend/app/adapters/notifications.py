@@ -38,8 +38,14 @@ def send_telegram_alert(
     target_chat = (chat_id if chat_id is not None else settings.telegram_chat_id).strip()
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    icon = "🚨" if severity == "CRITICAL" else "⚠️"
-    formatted_text = f"{icon} [Auto-Commerce Studio] {title}\n\n{message}"
+    icon_map = {
+        "CRITICAL": "🚨",
+        "WARNING": "⚠️",
+        "SUCCESS": "✅",
+        "INFO": "📢",
+    }
+    icon = icon_map.get(severity.upper(), "📢")
+    formatted_text = f"{icon} [Ruah Pick 자동화] {title}\n\n{message}"
 
     if not token or not target_chat:
         return DispatchResult(

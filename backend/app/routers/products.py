@@ -230,14 +230,20 @@ def reprice_on_cost_change(
             product.status = "HALTED"
             product.expected_margin_rate = lock.current_margin_rate
 
+        from app.adapters.notifications import send_telegram_alert
+
+        alert_title = f"역마진 방어 락 발동: {product.product_name}"
+        alert_msg = lock.warning_message or "순마진율 5% 미만 감지"
+        tg = send_telegram_alert(title=alert_title, message=alert_msg, severity="CRITICAL")
+
         db.add(
             AlertLog(
                 alert_type="REVERSE_MARGIN",
                 severity="CRITICAL",
                 product_id=product.id,
-                title=f"역마진 방어 락 발동: {product.product_name}",
-                message=lock.warning_message or "순마진율 18% 미만 감지",
-                telegram_sent=False,
+                title=alert_title,
+                message=alert_msg,
+                telegram_sent=tg.success,
             )
         )
     else:

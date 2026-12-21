@@ -583,4 +583,38 @@ def run_sourcing_pipeline(
             trigger_type=trigger_type,
             expired_count=expired_count,
         )
+
+        # Send live Telegram sourcing report (both manual runs & KST 00:00 auto cycle)
+        from app.adapters.notifications import send_telegram_alert
+
+        trigger_label = (
+            "자정(KST 00:00) 자동 소싱"
+            if "MIDNIGHT" in trigger_type
+            else "소싱 엔진 수동 실행"
+        )
+        lines = [
+            f"🔎 검색 키워드: {', '.join(keywords)}",
+            f"📊 결과: 스캔 {len(candidates)}건 · 합격 {len(approved_items)}건 · 탈락 {len(rejected_items)}건"
+            + (f" · 이전 미승인 정리 {expired_count}건" if expired_count else ""),
+        ]
+        if approved_items:
+            lines.append("\n✨ 합격 상품:")
+            for item in approved_items[:5]:
+                c = item.get("candidate") or {}
+                bench = c.get("market_benchmark_price")
+                bench_txt = f" / 시중가 {bench:,}원" if bench else ""
+                lines.append(
+                    f"• {c.get('raw_name', '')[:34]}\n"
+                    f"  판매가 {item.get('naver_hook_price', 0):,}원 (마진 {item.get('expected_margin_rate', 0)}%{bench_txt}, 판매처 {c.get('market_seller_count', '?')}곳)"
+                )
+        else:
+            lines.append("\nℹ️ 조건(블루오션 <10곳 · 바가지 원가 차단 · 순마진 10%↑)을 모두 충족한 신규 상품이 없었습니다.")
+        lines.append("\n👉 대시보드: https://babting22.github.io/ruahpick-autocommerce/products/")
+
+        dispatch = send_telegram_alert(
+            title=f"{trigger_label} 완료 ({len(approved_items)}건 합격)",
+            message="\n".join(lines),
+            severity="SUCCESS" if approved_items else "INFO",
+        )
+        result["telegram_notified"] = dispatch.success
     return result

@@ -243,7 +243,7 @@ def process_and_record_inquiry(
             f"⚠️ 보류사유: {decision.escalation_reason}\n"
             f"⚡ 2단계 자동화: {market_name} 환불/교환 자동 승인 및 사과 톡톡 전송 완료\n"
             f"⚡ 3단계 자동화: {supplier_name} 무상 재발송 및 보상 1:1 접수 완료\n"
-            f"👉 관리자 대시보드: http://localhost:3000/cs-orders"
+            f"👉 관리자 대시보드: https://babting22.github.io/ruahpick-autocommerce/cs-orders/"
         )
         dispatch = send_telegram_alert(title=title, message=msg, severity="CRITICAL")
         telegram_sent = dispatch.success
@@ -257,6 +257,16 @@ def process_and_record_inquiry(
                 telegram_sent=telegram_sent,
             )
         )
+    else:
+        title = f"CS 자동응대 처리 완료 ({market_name})"
+        msg = (
+            f"🧾 주문번호: {market_order_id or '미확인'} / 유형: {decision.category}\n"
+            f"💬 고객 문의: {customer_message[:120]}\n"
+            f"🤖 자동 답변: {(decision.auto_reply_text or '')[:160]}\n"
+            f"👉 CS 관제: https://babting22.github.io/ruahpick-autocommerce/cs-orders/"
+        )
+        dispatch = send_telegram_alert(title=title, message=msg, severity="INFO")
+        telegram_sent = dispatch.success
 
     ticket = CSTicket(
         market_name=market_name,
