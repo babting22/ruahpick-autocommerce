@@ -271,10 +271,24 @@ class TestSourcingFailSafeRules:
                 "all_prices": [14400],
             },
         )
+        monkeypatch.setattr(
+            m,
+            "_query_11st_live",
+            lambda q, full_product_name="", timeout=8: {
+                "ok": True,
+                "seller_count": 2,
+                "matched_prices": [15310],
+                "all_prices": [15310],
+            },
+        )
         intel = m.query_market_price_intel("캔들 워머용 할로겐 유리 조명 전구 램프 3p 35W")
         assert intel["has_exact_prices"] is True
         assert intel["benchmark_price"] == 14250
-        assert "ENURI_LIVE" in intel["source"] and "LOTTEON_LIVE" in intel["source"]
+        assert (
+            "ENURI_LIVE" in intel["source"]
+            and "LOTTEON_LIVE" in intel["source"]
+            and "ELEVENST_LIVE" in intel["source"]
+        )
 
         bulb = SupplierCandidate(
             supplier_name="도매매",
@@ -309,6 +323,16 @@ class TestSourcingFailSafeRules:
         monkeypatch.setattr(
             m,
             "_query_lotteon_live",
+            lambda q, full_product_name="", timeout=8: {
+                "ok": True,
+                "seller_count": 0,
+                "matched_prices": [],
+                "all_prices": [],
+            },
+        )
+        monkeypatch.setattr(
+            m,
+            "_query_11st_live",
             lambda q, full_product_name="", timeout=8: {
                 "ok": True,
                 "seller_count": 0,

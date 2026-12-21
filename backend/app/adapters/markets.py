@@ -461,15 +461,112 @@ def _query_lotteon_live(
     }
 
 
+def _query_11st_live(
+    search_kw: str,
+    full_product_name: str = "",
+    timeout: int = 8,
+) -> dict[str, Any]:
+    """Query 11st (11번가) live search JSON API for direct open-market price cross-checking."""
+    import json
+    import re
+    import urllib.parse
+    import urllib.request
+
+    if not search_kw.strip():
+        return {"ok": False, "seller_count": None, "matched_prices": [], "all_prices": []}
+
+    enc_kw = urllib.parse.quote(search_kw)
+    url = f"https://apis.11st.co.kr/search/api/tab/total-search?kwd={enc_kw}&pageNo=1"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "ko-KR,ko;q=0.9",
+            "Referer": "https://search.11st.co.kr/",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    except Exception as e:
+        print(f"_query_11st_live error ({search_kw}): {e}")
+        return {"ok": False, "seller_count": None, "matched_prices": [], "all_prices": []}
+
+    ref_tokens = _extract_tokens(full_product_name or search_kw)[:10]
+    ref_set = set(ref_tokens)
+
+    matched_sellers = 0
+    matched_prices: list[int] = []
+    all_prices: list[int] = []
+    seen_keys: set[tuple[str, int]] = set()
+
+    def _parse_int(val: Any) -> int:
+        if isinstance(val, (int, float)):
+            return int(val)
+        if isinstance(val, str):
+            digits = re.sub(r"[^\d]", "", val)
+            return int(digits) if digits else 0
+        return 0
+
+    def _walk(obj: Any) -> None:
+        nonlocal matched_sellers
+        if isinstance(obj, dict):
+            nm = obj.get("prdNm") or obj.get("title") or obj.get("productName") or obj.get("dispNm")
+            raw_prc = (
+                obj.get("finalPrc")
+                or obj.get("finalDscPrc")
+                or obj.get("salePrice")
+                or obj.get("price")
+            )
+            if isinstance(nm, str) and raw_prc is not None and len(nm.strip()) >= 3:
+                price_val = _parse_int(raw_prc)
+                if 300 <= price_val <= 2_000_000:
+                    dedup_key = (str(obj.get("prdNo") or nm.strip()), price_val)
+                    if dedup_key not in seen_keys:
+                        seen_keys.add(dedup_key)
+                        all_prices.append(price_val)
+                        nm_toks = _extract_tokens(nm)
+                        if nm_toks and ref_set:
+                            nm_set = set(nm_toks)
+                            inter = len(ref_set & nm_set)
+                            jaccard = inter / max(1, len(ref_set | nm_set))
+                            recall = inter / max(1, len(ref_set))
+                            if (jaccard >= 0.45) or (len(ref_set) >= 3 and recall >= 0.75):
+                                matched_sellers += 1
+                                matched_prices.append(price_val)
+            for v in obj.values():
+                if isinstance(v, (dict, list)):
+                    _walk(v)
+        elif isinstance(obj, list):
+            for v in obj:
+                if isinstance(v, (dict, list)):
+                    _walk(v)
+
+    _walk(data)
+    return {
+        "ok": True,
+        "seller_count": matched_sellers,
+        "matched_prices": matched_prices,
+        "all_prices": all_prices,
+    }
+
+
 def query_market_price_intel(
     product_name: str,
     model_code: str = "",
 ) -> dict[str, Any]:
-    """Query live Korean retail prices & real seller counts (Enuri + LotteON + optional Coupang Partners).
+    """Query live Korean retail prices & real seller counts across 3+ independent sources.
 
-    Cross-checks Enuri Multi-Mall and LotteON SSR with zero API key needed, taking the conservative
-    higher identical-seller count and lower identical-product retail price across platforms.
-    Never returns fabricated/hashed seller counts; returns seller_count=None when live lookup fails.
+    Cross-checks:
+      1. Enuri Multi-Mall (aggregates Gmarket, Auction, SmartStore, Coupang, 11st, LotteON)
+      2. LotteON live SSR search
+      3. 11st live search JSON API
+      4. Optional Coupang Partners Open API (when keys exist in .env)
+    Note: Direct server requests to Gmarket/Auction/Danawa currently return HTTP 403 WAF;
+    Gmarket & Auction listings are covered via Enuri Multi-Mall without bypassing WAF.
     """
     settings = get_settings()
     q6 = _extract_core_search_query(product_name, model_code=model_code, max_tokens=6)
@@ -524,9 +621,9 @@ def query_market_price_intel(
         sources.append("ENURI_LIVE")
 
     # 2. LotteON live SSR cross-check (catches low open-market prices missed by Enuri)
-    lotte_q = q4 or q6
-    if lotte_q:
-        lo = _query_lotteon_live(lotte_q, full_product_name=product_name)
+    cross_q = q4 or q6
+    if cross_q:
+        lo = _query_lotteon_live(cross_q, full_product_name=product_name)
         if lo["ok"]:
             sources.append("LOTTEON_LIVE")
             lo_sc = lo.get("seller_count")
@@ -537,9 +634,21 @@ def query_market_price_intel(
             elif not fallback_prices and lo.get("all_prices"):
                 fallback_prices.extend(lo["all_prices"])
 
+        # 3. 11st live JSON API cross-check (up to ~86 live open-market listings)
+        st11 = _query_11st_live(cross_q, full_product_name=product_name)
+        if st11["ok"]:
+            sources.append("ELEVENST_LIVE")
+            st_sc = st11.get("seller_count")
+            if st_sc is not None:
+                seller_counts.append(int(st_sc))
+            if st11.get("matched_prices"):
+                exact_prices.extend(st11["matched_prices"])
+            elif not fallback_prices and st11.get("all_prices"):
+                fallback_prices.extend(st11["all_prices"])
+
     seller_count: int | None = max(seller_counts) if seller_counts else None
 
-    # 3. Optional Coupang Partners direct API cross-check (if keys configured in .env)
+    # 4. Optional Coupang Partners direct API cross-check (if keys configured in .env)
     if settings.coupang_partners_access_key and settings.coupang_partners_secret_key:
         cp = _query_coupang_partners_live(
             used_query,
