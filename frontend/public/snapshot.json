@@ -1,5 +1,5 @@
 {
-  "exported_at_kst": "2026-12-24 07:41 KST",
+  "exported_at_kst": "2026-12-24 07:52 KST",
   "dashboards": {
     "daily": {
       "period": "daily",
@@ -801,28 +801,28 @@
   "contents": {
     "5316866f-3174-49ec-87f2-7dc558dd65df": {
       "product_id": "5316866f-3174-49ec-87f2-7dc558dd65df",
-      "seo_title": "USB 무드등 가습기 - 최적의 습도와 분위기",
-      "detail_html": "<!DOCTYPE html>\n<html lang=\"ko\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>USB 무드등 가습기 - 최적의 습도와 분위기</title>\n  <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" />\n  <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin />\n  <link href=\"https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800;900&family=Noto+Sans+KR:wght@400;500;700;800&display=swap\" rel=\"stylesheet\" />\n  <style>\n    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');\n    * { box-sizing: border-box; margin: 0; padding: 0; }\n    body {\n      background: #f8fafc;\n      color: #1c1917;\n      font-family: \"Pretendard\", \"Noto Sans KR\", \"Malgun Gothic\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      line-height: 1.7;\n      word-break: keep-all;\n      -webkit-font-smoothing: antialiased;\n    }\n    .acs8-wrap {\n      max-width: 860px;\n      margin: 0 auto;\n      background: #ffffff;\n      border: 1px solid #e7e5e4;\n      border-radius: 16px;\n      overflow: hidden;\n      box-shadow: 0 12px 36px -16px rgba(15, 23, 42, 0.12);\n    }\n    .acs8-hero-inner {\n      background: linear-gradient(155deg, #0f172a 0%, #1e293b 100%);\n      color: #ffffff;\n      padding: 60px 36px 52px;\n      text-align: center;\n    }\n    .acs8-eyebrow-dark {\n      display: inline-block;\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 12px;\n      font-weight: 800;\n      letter-spacing: 0.16em;\n      padding: 6px 16px;\n      border-radius: 999px;\n      background: rgba(255,255,255,0.12);\n      border: 1px solid rgba(255,255,255,0.22);\n      color: #e2e8f0;\n      margin-bottom: 20px;\n    }\n    .acs8-hero-inner h1 {\n      font-size: 32px;\n      font-weight: 800;\n      line-height: 1.35;\n      letter-spacing: -0.02em;\n      margin-bottom: 16px;\n    }\n    .acs8-hero-sub {\n      font-size: 16.5px;\n      color: #cbd5e1;\n      max-width: 620px;\n      margin: 0 auto 24px;\n    }\n    .acs8-pills {\n      display: flex;\n      justify-content: center;\n      flex-wrap: wrap;\n      gap: 8px;\n      margin-bottom: 28px;\n    }\n    .acs8-pill {\n      font-size: 13px;\n      font-weight: 600;\n      color: #7dd3fc;\n      background: rgba(56, 189, 248, 0.14);\n      border: 1px solid rgba(125, 211, 252, 0.3);\n      padding: 6px 14px;\n      border-radius: 999px;\n    }\n    .acs8-editorial {\n      background: #fafaf9;\n      padding: 52px 36px;\n      text-align: center;\n      border-bottom: 1px solid #e7e5e4;\n    }\n    .acs8-editorial-hd {\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 28px;\n      font-weight: 900;\n      letter-spacing: 0.18em;\n      color: #1c1917;\n      display: inline-block;\n      padding-bottom: 8px;\n      border-bottom: 2px solid #1c1917;\n      margin-bottom: 22px;\n    }\n    .acs8-handwriting {\n      font-family: \"Pretendard\", \"Noto Sans KR\", \"Malgun Gothic\", sans-serif;\n      font-size: 17px;\n      font-weight: 500;\n      line-height: 1.85;\n      letter-spacing: -0.015em;\n      color: #334155;\n      max-width: 640px;\n      margin: 0 auto 28px;\n    }\n    .acs8-color-hd {\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 20px;\n      font-weight: 900;\n      letter-spacing: 0.14em;\n      color: #1c1917;\n      margin-bottom: 14px;\n    }\n    .acs8-swatches {\n      display: flex;\n      justify-content: center;\n      flex-wrap: wrap;\n      gap: 10px;\n      margin-bottom: 22px;\n    }\n    .acs8-swatch {\n      background: #ffffff;\n      border: 1px solid #d6d3d1;\n      padding: 7px 18px;\n      border-radius: 999px;\n      font-size: 13.5px;\n      font-weight: 700;\n      color: #44403c;\n    }\n    .acs8-editorial-title {\n      font-family: \"Pretendard\", \"Noto Sans KR\", \"Malgun Gothic\", sans-serif;\n      font-size: 21px;\n      font-weight: 800;\n      letter-spacing: -0.02em;\n      line-height: 1.4;\n      color: #0f172a;\n    }\n    .acs8-sec {\n      padding: 56px 36px;\n      border-top: 1px solid #f1f5f9;\n    }\n    .acs8-sec-white { background: #ffffff; }\n    .acs8-sec-soft { background: #f8fafc; }\n    .acs8-sec-hd { margin-bottom: 26px; }\n    .acs8-center { text-align: center; }\n    .acs8-kicker {\n      display: inline-block;\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 12px;\n      font-weight: 800;\n      letter-spacing: 0.14em;\n      color: #2563eb;\n      margin-bottom: 8px;\n    }\n    .acs8-kicker-warm { color: #b45309; }\n    .acs8-kicker-teal { color: #0f766e; }\n    .acs8-sec h2 {\n      font-size: 26px;\n      font-weight: 800;\n      line-height: 1.38;\n      color: #0f172a;\n      letter-spacing: -0.02em;\n    }\n    .acs8-body {\n      margin-top: 12px;\n      font-size: 16px;\n      color: #475569;\n      line-height: 1.75;\n    }\n    .acs8-media {\n      width: 100%;\n      border-radius: 16px;\n      overflow: hidden;\n      position: relative;\n      background: #e2e8f0;\n      margin-top: 22px;\n      border: 1px solid rgba(15, 23, 42, 0.08);\n    }\n    .acs8-media img {\n      width: 100%;\n      height: 100%;\n      object-fit: cover;\n      display: block;\n    }\n    .acs8-pain-list { display: flex; flex-direction: column; gap: 10px; }\n    .acs8-pain-item {\n      display: flex;\n      align-items: flex-start;\n      gap: 12px;\n      padding: 15px 18px;\n      background: #fffbeb;\n      border: 1px solid #fde68a;\n      border-radius: 12px;\n      font-size: 15.5px;\n      color: #1c1917;\n    }\n    .acs8-pain-dot {\n      width: 24px;\n      height: 24px;\n      border-radius: 999px;\n      background: #d97706;\n      color: #ffffff;\n      font-weight: 800;\n      font-size: 13px;\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      flex-shrink: 0;\n      margin-top: 2px;\n    }\n    .acs8-solution-box {\n      margin-top: 16px;\n      padding: 20px 22px;\n      border-radius: 14px;\n      background: #0f172a;\n      color: #f8fafc;\n      font-size: 16px;\n      line-height: 1.72;\n    }\n    .acs8-grid-3 {\n      display: grid;\n      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));\n      gap: 16px;\n    }\n    .acs8-grid-2 {\n      display: grid;\n      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));\n      gap: 16px;\n    }\n    .acs8-usp-card, .acs8-step-card, .acs8-rv-card {\n      background: #ffffff;\n      border: 1px solid #e2e8f0;\n      border-radius: 14px;\n      padding: 22px 20px;\n    }\n    .acs8-usp-idx, .acs8-step-num {\n      display: inline-block;\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 11.5px;\n      font-weight: 800;\n      color: #2563eb;\n      background: #eff6ff;\n      padding: 4px 10px;\n      border-radius: 999px;\n      margin-bottom: 10px;\n    }\n    .acs8-usp-card h3, .acs8-step-card h3 {\n      font-size: 17px;\n      font-weight: 800;\n      color: #0f172a;\n      margin-bottom: 8px;\n    }\n    .acs8-usp-card p, .acs8-step-card p {\n      font-size: 14.5px;\n      color: #475569;\n    }\n    .acs8-kws {\n      display: flex;\n      flex-wrap: wrap;\n      gap: 8px;\n      margin-top: 18px;\n    }\n    .acs8-kw {\n      background: #f1f5f9;\n      color: #0f172a;\n      font-size: 13px;\n      font-weight: 600;\n      padding: 5px 12px;\n      border-radius: 999px;\n    }\n    .acs8-tip-list { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }\n    .acs8-tip-row {\n      display: flex;\n      align-items: flex-start;\n      gap: 14px;\n      padding: 18px 20px;\n      border-radius: 14px;\n      background: #f8fafc;\n      border: 1px solid #e2e8f0;\n    }\n    .acs8-tip-num {\n      width: 32px;\n      height: 32px;\n      border-radius: 999px;\n      background: #0f766e;\n      color: #ffffff;\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 13px;\n      font-weight: 800;\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      flex-shrink: 0;\n    }\n    .acs8-tip-row h3 { font-size: 16.5px; font-weight: 800; color: #0f172a; margin-bottom: 4px; }\n    .acs8-tip-row p { font-size: 14.5px; color: #475569; }\n    .acs8-option-grid {\n      display: grid;\n      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));\n      gap: 16px;\n      margin-bottom: 22px;\n    }\n    .acs8-option-card {\n      background: #ffffff;\n      border: 1.5px solid #e2e8f0;\n      border-radius: 16px;\n      padding: 24px;\n    }\n    .acs8-opt-best {\n      border: 2px solid #2563eb;\n      background: #eff6ff;\n    }\n    .acs8-opt-badge {\n      display: inline-block;\n      font-size: 12px;\n      font-weight: 700;\n      color: #334155;\n      background: #f1f5f9;\n      padding: 4px 10px;\n      border-radius: 999px;\n      margin-bottom: 10px;\n    }\n    .acs8-opt-badge-best { background: #2563eb; color: #ffffff; }\n    .acs8-option-card h3 { font-size: 18px; font-weight: 800; color: #0f172a; }\n    .acs8-opt-price { font-size: 26px; font-weight: 900; color: #0f172a; margin: 8px 0; }\n    .acs8-option-card p { font-size: 14px; color: #475569; }\n    .acs8-rv-author { font-size: 13.5px; font-weight: 700; color: #0f766e; margin-bottom: 8px; }\n    .acs8-rv-card p { font-size: 15px; color: #1e293b; }\n    .acs8-faq-list { display: flex; flex-direction: column; gap: 12px; }\n    .acs8-faq-item {\n      border: 1px solid #e2e8f0;\n      border-radius: 12px;\n      padding: 18px 20px;\n      background: #fafafa;\n    }\n    .acs8-faq-q { font-weight: 800; color: #0f172a; margin-bottom: 6px; font-size: 15.5px; }\n    .acs8-faq-a { color: #475569; font-size: 14.5px; }\n    .acs8-spec-table {\n      width: 100%;\n      border-collapse: collapse;\n      margin-top: 20px;\n      background: #ffffff;\n      border: 1px solid #e2e8f0;\n      border-radius: 12px;\n      overflow: hidden;\n      font-size: 14.5px;\n    }\n    .acs8-spec-table th, .acs8-spec-table td {\n      padding: 14px 18px;\n      border-bottom: 1px solid #e2e8f0;\n      text-align: left;\n      vertical-align: top;\n    }\n    .acs8-spec-table th {\n      width: 28%;\n      background: #f8fafc;\n      font-weight: 700;\n      color: #334155;\n    }\n    .acs8-spec-table td { color: #1e293b; }\n  </style>\n</head>\n<body>\n  <div class=\"acs8-wrap\">\n    \n    <header id=\"section-1-hook\" class=\"acs8-hero\" data-module=\"hook-banner\">\n      <div class=\"acs8-hero-inner\">\n        <span class=\"acs8-eyebrow-dark\">안전하고 스타일리시한 가습기</span>\n        <h1>편안함과 감성을 담은 USB 무드등 가습기</h1>\n        <p class=\"acs8-hero-sub\">차분한 분위기를 만들어주는 가습기입니다.</p>\n        <div class=\"acs8-pills\">\n          <span class=\"acs8-pill\">전 상품 100% 무료배송</span>\n          <span class=\"acs8-pill\">1+1 합배송 1,500원 즉시할인</span>\n          <span class=\"acs8-pill\">KC 안전인증 (KC-SUPPLY-CERTIFIED)</span>\n        </div>\n        <div class=\"acs8-media\" style=\"aspect-ratio:4 / 3;\"><img src=\"/pages-media/DOME-66177151_sec_hero.jpg\" alt=\"히어로 배너\" /></div>\n      </div>\n      \n      <div class=\"acs8-editorial\">\n        <div class=\"acs8-editorial-hd\">COMMENT</div>\n        <div class=\"acs8-handwriting\">여유로운 환경을 위해 이 가습기를 추천합니다.<br>어디에든 잘 어울려요!</div>\n        \n        <div class=\"acs8-editorial-title\">USB 무드등 가습기 - 최적의 습도와 분위기</div>\n      </div>\n    </header>\n    <section class=\"acs8-sec acs8-sec-white\">\n      <div class=\"acs8-sec-hd acs8-center\">\n        <span class=\"acs8-kicker acs8-kicker-warm\">WHY THIS ITEM</span>\n        <h2>가습 문제 해결</h2>\n      </div>\n      <div class=\"acs8-pain-list\"><div class=\"acs8-pain-item\"><span class=\"acs8-pain-dot\">!</span><span>실내 공기가 건조해 목과 피부가 불편해요.</span></div><div class=\"acs8-pain-item\"><span class=\"acs8-pain-dot\">!</span><span>기분 전환이 필요하지만 분위기가 지루해요.</span></div><div class=\"acs8-pain-item\"><span class=\"acs8-pain-dot\">!</span><span>이너뷰티를 위해 필요한 수분 보충이 어렵네요.</span></div></div>\n      <div class=\"acs8-solution-box\">USB 무드등 가습기가 최적의 습도를 유지하고 아늑한 분위기를 만들어 드립니다.</div>\n      <div class=\"acs8-media\" style=\"aspect-ratio:3 / 2;\"><img src=\"/pages-media/DOME-66177151_sec_problem.jpg\" alt=\"공감 · 문제 제기\" /></div>\n    </section>\n    <section id=\"section-2-usp\" class=\"acs8-sec acs8-sec-soft\" data-module=\"usp-three\">\n      <div class=\"acs8-sec-hd acs8-center\">\n        <span class=\"acs8-kicker\">CHECK POINT 3가지</span>\n        <h2>왜 이 제품을 선택해야 할까요?</h2>\n      </div>\n      <div class=\"acs8-grid-3\">\n        <div class=\"acs8-usp-card\">\n          <span class=\"acs8-usp-idx\">POINT 01</span>\n          <h3>KC 인증</h3>\n          <p>안전하게 사용할 수 있는 인증을 받은 제품입니다.</p>\n        </div>\n        <div class=\"acs8-usp-card\">\n          <span class=\"acs8-usp-idx\">POINT 02</span>\n          <h3>수분 공급</h3>\n          <p>쾌적한 실내 환경을 위한 지속적인 수분 공급이 가능합니다.</p>\n        </div>\n        <div class=\"acs8-usp-card\">\n          <span class=\"acs8-usp-idx\">POINT 03</span>\n          <h3>무료 배송</h3>\n          <p>전국 어디든 무료로 배송해 드립니다.</p>\n        </div></div>\n      \n    </section>\n    <section class=\"acs8-sec acs8-sec-white\">\n      <div class=\"acs8-sec-hd\">\n        <span class=\"acs8-kicker acs8-kicker-teal\">FABRIC &amp; QUALITY DETAIL</span>\n        <h2>고급 재질 사용</h2>\n        <p class=\"acs8-body\">부드러운 표면과 견고한 구조로 내구성이 뛰어난 고급 재질을 사용했습니다.</p>\n      </div>\n      <div class=\"acs8-media\" style=\"aspect-ratio:4 / 3;\"><img src=\"/pages-media/DOME-66177151_sec_quality.jpg\" alt=\"소재 · 품질 스토리\" /></div>\n      <div class=\"acs8-kws\"><span class=\"acs8-kw\">#가습기</span><span class=\"acs8-kw\">#USB 가습기</span><span class=\"acs8-kw\">#무드등</span><span class=\"acs8-kw\">#디지털 가전</span><span class=\"acs8-kw\">#탁상가습기</span><span class=\"acs8-kw\">#차량용 가습기</span></div>\n    </section>\n    <section class=\"acs8-sec acs8-sec-soft\">\n      <div class=\"acs8-sec-hd\">\n        <span class=\"acs8-kicker\">QUALITY ASSURANCE</span>\n        <h2>간편한 사용 방법</h2>\n      </div>\n      <div class=\"acs8-grid-3\">\n        <div class=\"acs8-step-card\">\n          <span class=\"acs8-step-num\">STEP 01</span>\n          <h3>충전하기</h3>\n          <p>USB 케이블을 이용해 간편하게 충전하세요.</p>\n        </div>\n        <div class=\"acs8-step-card\">\n          <span class=\"acs8-step-num\">STEP 02</span>\n          <h3>물 채우기</h3>\n          <p>탱크에 물을 채우고 가습기를 켜세요.</p>\n        </div>\n        <div class=\"acs8-step-card\">\n          <span class=\"acs8-step-num\">STEP 03</span>\n          <h3>즐기기</h3>\n          <p>최적의 습도와 분위기를 즐기세요.</p>\n        </div></div>\n      <div class=\"acs8-media\" style=\"aspect-ratio:3 / 2;\"><img src=\"/pages-media/DOME-66177151_sec_process.jpg\" alt=\"선별 · 검수 공정\" /></div>\n    </section>\n    <section class=\"acs8-sec acs8-sec-white\">\n      <div class=\"acs8-sec-hd\">\n        <span class=\"acs8-kicker acs8-kicker-teal\">DAILY LOOKBOOK &amp; TIPS</span>\n        <h2>사용팁</h2>\n      </div>\n      \n      <div class=\"acs8-tip-list\">\n        <div class=\"acs8-tip-row\">\n          <span class=\"acs8-tip-num\">01</span>\n          <div>\n            <h3>사무실에서 사용하기</h3>\n            <p>편안한 업무 환경을 조성할 수 있습니다.</p>\n          </div>\n        </div>\n        <div class=\"acs8-tip-row\">\n          <span class=\"acs8-tip-num\">02</span>\n          <div>\n            <h3>차량에서도 사용 가능</h3>\n            <p>차량에서 소중한 시간을 보내실 때 유용합니다.</p>\n          </div>\n        </div>\n        <div class=\"acs8-tip-row\">\n          <span class=\"acs8-tip-num\">03</span>\n          <div>\n            <h3>취침 시 활용하기</h3>\n            <p>밤에 가습기로 편안한 잠자리를 만들어줍니다.</p>\n          </div>\n        </div></div>\n    </section>\n    <section id=\"section-3-spec-options\" class=\"acs8-sec acs8-sec-soft\" data-module=\"spec-options\">\n      <div class=\"acs8-sec-hd acs8-center\">\n        <span class=\"acs8-kicker acs8-kicker-warm\">OPTIONS &amp; REAL REVIEWS · ★ 4.9</span>\n        <h2>고객 리뷰</h2>\n      </div>\n      <div class=\"acs8-option-grid\">\n        <div class=\"acs8-option-card\">\n          <span class=\"acs8-opt-badge\">옵션 01 · 단품 체험</span>\n          <h3>단품 구성 (1개)</h3>\n          <div class=\"acs8-opt-price\">18,800원</div>\n          <p>전국 100% 무료배송 · 부담 없이 먼저 사용해 보고 싶은 분께 추천합니다.</p>\n        </div>\n        <div class=\"acs8-option-card acs8-opt-best\">\n          <span class=\"acs8-opt-badge acs8-opt-badge-best\">옵션 02 · BEST 1+1 주력</span>\n          <h3>1+1 합배송 특가 세트 (2개)</h3>\n          <div class=\"acs8-opt-price\">36,100원</div>\n          <p>무료배송 + 합배송 절감 혜택 1,500원 즉시 할인! 가정·사무실 동시 배치 추천.</p>\n        </div>\n      </div>\n      <div class=\"acs8-grid-2\">\n        <div class=\"acs8-rv-card\">\n          <div class=\"acs8-rv-author\">김*연 님 · 1+1 구매</div>\n          <p>“디자인이 귀여워서 사무실에 두니 너무 잘 어울려요!”</p>\n        </div>\n        <div class=\"acs8-rv-card\">\n          <div class=\"acs8-rv-author\">박*훈 님 · 재구매</div>\n          <p>“재구매 했는데, 여전히 만족합니다.”</p>\n        </div></div>\n      \n    </section>\n    <section id=\"section-4-faq\" class=\"acs8-sec acs8-sec-white\" data-module=\"faq\">\n      <div class=\"acs8-sec-hd acs8-center\">\n        <span class=\"acs8-kicker\">FAQ</span>\n        <h2>자주 묻는 질문</h2>\n      </div>\n      <div class=\"acs8-faq-list\">\n        <div class=\"acs8-faq-item\">\n          <div class=\"acs8-faq-q\">Q. 가습기는 얼마나 오래 사용할 수 있나요?</div>\n          <div class=\"acs8-faq-a\">A. 물 교체 주기에 따라 다르지만, 일반적으로 6~8시간 사용 가능합니다.</div>\n        </div>\n        <div class=\"acs8-faq-item\">\n          <div class=\"acs8-faq-q\">Q. 소음은 얼마나 되나요?</div>\n          <div class=\"acs8-faq-a\">A. 아주 조용하게 작동하여 방해가 되지 않습니다.</div>\n        </div>\n        <div class=\"acs8-faq-item\">\n          <div class=\"acs8-faq-q\">Q. LED 불빛은 조절 가능한가요?</div>\n          <div class=\"acs8-faq-a\">A. 네, 원하는 색으로 설정할 수 있습니다.</div>\n        </div></div>\n    </section>\n    <footer id=\"section-5-policy\" class=\"acs8-sec acs8-sec-soft\" data-module=\"policy\">\n      <div class=\"acs8-sec-hd\">\n        <span class=\"acs8-kicker\">SPEC &amp; DELIVERY GUIDE</span>\n        <h2>안전하고 빠른 배송</h2>\n      </div>\n      \n      <table class=\"acs8-spec-table\">\n        <tbody>\n          <tr>\n            <th>상품명</th>\n            <td>USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 무선 침실 현관 1+1 합배송 특가</td>\n          </tr>\n          <tr>\n            <th>카테고리</th>\n            <td>생활/디지털</td>\n          </tr>\n          <tr>\n            <th>안전인증</th>\n            <td>KC 안전 확인 완료 (KC-SUPPLY-CERTIFIED)</td>\n          </tr>\n          <tr>\n            <th>배송 안내</th>\n            <td>전 상품 100% 무료배송 · 평일 오후 2시 이전 주문 건 순차 출고 (제주/도서산간 지역 추가 배송비 발생 가능)</td>\n          </tr>\n          <tr>\n            <th>교환 · 반품</th>\n            <td>수령 후 7일 이내 접수 가능 (단순 변심 시 왕복 배송비 고객 부담 / 초기 불량·파손 시 100% 무상 교환·환불)</td>\n          </tr>\n        </tbody>\n      </table>\n    </footer>\n  </div>\n</body>\n</html>",
+      "seo_title": "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 무선 침실 현관 1+1 합배송 특가",
+      "detail_html": "<!DOCTYPE html>\n<html lang=\"ko\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 무선 침실 현관 1+1 합배송 특가</title>\n  <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" />\n  <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin />\n  <link href=\"https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800;900&family=Noto+Sans+KR:wght@400;500;700;800&display=swap\" rel=\"stylesheet\" />\n  <style>\n    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');\n    * { box-sizing: border-box; margin: 0; padding: 0; }\n    body {\n      background: #f8fafc;\n      color: #1c1917;\n      font-family: \"Pretendard\", \"Noto Sans KR\", \"Malgun Gothic\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      line-height: 1.7;\n      word-break: keep-all;\n      -webkit-font-smoothing: antialiased;\n    }\n    .acs8-wrap {\n      max-width: 860px;\n      margin: 0 auto;\n      background: #ffffff;\n      border: 1px solid #e7e5e4;\n      border-radius: 16px;\n      overflow: hidden;\n      box-shadow: 0 12px 36px -16px rgba(15, 23, 42, 0.12);\n    }\n    .acs8-hero-inner {\n      background: linear-gradient(155deg, #0f172a 0%, #1e293b 100%);\n      color: #ffffff;\n      padding: 60px 36px 52px;\n      text-align: center;\n    }\n    .acs8-eyebrow-dark {\n      display: inline-block;\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 12px;\n      font-weight: 800;\n      letter-spacing: 0.16em;\n      padding: 6px 16px;\n      border-radius: 999px;\n      background: rgba(255,255,255,0.12);\n      border: 1px solid rgba(255,255,255,0.22);\n      color: #e2e8f0;\n      margin-bottom: 20px;\n    }\n    .acs8-hero-inner h1 {\n      font-size: 32px;\n      font-weight: 800;\n      line-height: 1.35;\n      letter-spacing: -0.02em;\n      margin-bottom: 16px;\n    }\n    .acs8-hero-sub {\n      font-size: 16.5px;\n      color: #cbd5e1;\n      max-width: 620px;\n      margin: 0 auto 24px;\n    }\n    .acs8-pills {\n      display: flex;\n      justify-content: center;\n      flex-wrap: wrap;\n      gap: 8px;\n      margin-bottom: 28px;\n    }\n    .acs8-pill {\n      font-size: 13px;\n      font-weight: 600;\n      color: #7dd3fc;\n      background: rgba(56, 189, 248, 0.14);\n      border: 1px solid rgba(125, 211, 252, 0.3);\n      padding: 6px 14px;\n      border-radius: 999px;\n    }\n    .acs8-editorial {\n      background: #fafaf9;\n      padding: 52px 36px;\n      text-align: center;\n      border-bottom: 1px solid #e7e5e4;\n    }\n    .acs8-editorial-hd {\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 28px;\n      font-weight: 900;\n      letter-spacing: 0.18em;\n      color: #1c1917;\n      display: inline-block;\n      padding-bottom: 8px;\n      border-bottom: 2px solid #1c1917;\n      margin-bottom: 22px;\n    }\n    .acs8-handwriting {\n      font-family: \"Pretendard\", \"Noto Sans KR\", \"Malgun Gothic\", sans-serif;\n      font-size: 17px;\n      font-weight: 500;\n      line-height: 1.85;\n      letter-spacing: -0.015em;\n      color: #334155;\n      max-width: 640px;\n      margin: 0 auto 28px;\n    }\n    .acs8-color-hd {\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 20px;\n      font-weight: 900;\n      letter-spacing: 0.14em;\n      color: #1c1917;\n      margin-bottom: 14px;\n    }\n    .acs8-swatches {\n      display: flex;\n      justify-content: center;\n      flex-wrap: wrap;\n      gap: 10px;\n      margin-bottom: 22px;\n    }\n    .acs8-swatch {\n      background: #ffffff;\n      border: 1px solid #d6d3d1;\n      padding: 7px 18px;\n      border-radius: 999px;\n      font-size: 13.5px;\n      font-weight: 700;\n      color: #44403c;\n    }\n    .acs8-editorial-title {\n      font-family: \"Pretendard\", \"Noto Sans KR\", \"Malgun Gothic\", sans-serif;\n      font-size: 21px;\n      font-weight: 800;\n      letter-spacing: -0.02em;\n      line-height: 1.4;\n      color: #0f172a;\n    }\n    .acs8-sec {\n      padding: 56px 36px;\n      border-top: 1px solid #f1f5f9;\n    }\n    .acs8-sec-white { background: #ffffff; }\n    .acs8-sec-soft { background: #f8fafc; }\n    .acs8-sec-hd { margin-bottom: 26px; }\n    .acs8-center { text-align: center; }\n    .acs8-kicker {\n      display: inline-block;\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 12px;\n      font-weight: 800;\n      letter-spacing: 0.14em;\n      color: #2563eb;\n      margin-bottom: 8px;\n    }\n    .acs8-kicker-warm { color: #b45309; }\n    .acs8-kicker-teal { color: #0f766e; }\n    .acs8-sec h2 {\n      font-size: 26px;\n      font-weight: 800;\n      line-height: 1.38;\n      color: #0f172a;\n      letter-spacing: -0.02em;\n    }\n    .acs8-body {\n      margin-top: 12px;\n      font-size: 16px;\n      color: #475569;\n      line-height: 1.75;\n    }\n    .acs8-media {\n      width: 100%;\n      border-radius: 16px;\n      overflow: hidden;\n      position: relative;\n      background: #e2e8f0;\n      margin-top: 22px;\n      border: 1px solid rgba(15, 23, 42, 0.08);\n    }\n    .acs8-media img {\n      width: 100%;\n      height: 100%;\n      object-fit: cover;\n      display: block;\n    }\n    .acs8-pain-list { display: flex; flex-direction: column; gap: 10px; }\n    .acs8-pain-item {\n      display: flex;\n      align-items: flex-start;\n      gap: 12px;\n      padding: 15px 18px;\n      background: #fffbeb;\n      border: 1px solid #fde68a;\n      border-radius: 12px;\n      font-size: 15.5px;\n      color: #1c1917;\n    }\n    .acs8-pain-dot {\n      width: 24px;\n      height: 24px;\n      border-radius: 999px;\n      background: #d97706;\n      color: #ffffff;\n      font-weight: 800;\n      font-size: 13px;\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      flex-shrink: 0;\n      margin-top: 2px;\n    }\n    .acs8-solution-box {\n      margin-top: 16px;\n      padding: 20px 22px;\n      border-radius: 14px;\n      background: #0f172a;\n      color: #f8fafc;\n      font-size: 16px;\n      line-height: 1.72;\n    }\n    .acs8-grid-3 {\n      display: grid;\n      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));\n      gap: 16px;\n    }\n    .acs8-grid-2 {\n      display: grid;\n      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));\n      gap: 16px;\n    }\n    .acs8-usp-card, .acs8-step-card, .acs8-rv-card {\n      background: #ffffff;\n      border: 1px solid #e2e8f0;\n      border-radius: 14px;\n      padding: 22px 20px;\n    }\n    .acs8-usp-idx, .acs8-step-num {\n      display: inline-block;\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 11.5px;\n      font-weight: 800;\n      color: #2563eb;\n      background: #eff6ff;\n      padding: 4px 10px;\n      border-radius: 999px;\n      margin-bottom: 10px;\n    }\n    .acs8-usp-card h3, .acs8-step-card h3 {\n      font-size: 17px;\n      font-weight: 800;\n      color: #0f172a;\n      margin-bottom: 8px;\n    }\n    .acs8-usp-card p, .acs8-step-card p {\n      font-size: 14.5px;\n      color: #475569;\n    }\n    .acs8-kws {\n      display: flex;\n      flex-wrap: wrap;\n      gap: 8px;\n      margin-top: 18px;\n    }\n    .acs8-kw {\n      background: #f1f5f9;\n      color: #0f172a;\n      font-size: 13px;\n      font-weight: 600;\n      padding: 5px 12px;\n      border-radius: 999px;\n    }\n    .acs8-tip-list { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }\n    .acs8-tip-row {\n      display: flex;\n      align-items: flex-start;\n      gap: 14px;\n      padding: 18px 20px;\n      border-radius: 14px;\n      background: #f8fafc;\n      border: 1px solid #e2e8f0;\n    }\n    .acs8-tip-num {\n      width: 32px;\n      height: 32px;\n      border-radius: 999px;\n      background: #0f766e;\n      color: #ffffff;\n      font-family: \"Montserrat\", sans-serif;\n      font-size: 13px;\n      font-weight: 800;\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      flex-shrink: 0;\n    }\n    .acs8-tip-row h3 { font-size: 16.5px; font-weight: 800; color: #0f172a; margin-bottom: 4px; }\n    .acs8-tip-row p { font-size: 14.5px; color: #475569; }\n    .acs8-option-grid {\n      display: grid;\n      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));\n      gap: 16px;\n      margin-bottom: 22px;\n    }\n    .acs8-option-card {\n      background: #ffffff;\n      border: 1.5px solid #e2e8f0;\n      border-radius: 16px;\n      padding: 24px;\n    }\n    .acs8-opt-best {\n      border: 2px solid #2563eb;\n      background: #eff6ff;\n    }\n    .acs8-opt-badge {\n      display: inline-block;\n      font-size: 12px;\n      font-weight: 700;\n      color: #334155;\n      background: #f1f5f9;\n      padding: 4px 10px;\n      border-radius: 999px;\n      margin-bottom: 10px;\n    }\n    .acs8-opt-badge-best { background: #2563eb; color: #ffffff; }\n    .acs8-option-card h3 { font-size: 18px; font-weight: 800; color: #0f172a; }\n    .acs8-opt-price { font-size: 26px; font-weight: 900; color: #0f172a; margin: 8px 0; }\n    .acs8-option-card p { font-size: 14px; color: #475569; }\n    .acs8-rv-author { font-size: 13.5px; font-weight: 700; color: #0f766e; margin-bottom: 8px; }\n    .acs8-rv-card p { font-size: 15px; color: #1e293b; }\n    .acs8-faq-list { display: flex; flex-direction: column; gap: 12px; }\n    .acs8-faq-item {\n      border: 1px solid #e2e8f0;\n      border-radius: 12px;\n      padding: 18px 20px;\n      background: #fafafa;\n    }\n    .acs8-faq-q { font-weight: 800; color: #0f172a; margin-bottom: 6px; font-size: 15.5px; }\n    .acs8-faq-a { color: #475569; font-size: 14.5px; }\n    .acs8-spec-table {\n      width: 100%;\n      border-collapse: collapse;\n      margin-top: 20px;\n      background: #ffffff;\n      border: 1px solid #e2e8f0;\n      border-radius: 12px;\n      overflow: hidden;\n      font-size: 14.5px;\n    }\n    .acs8-spec-table th, .acs8-spec-table td {\n      padding: 14px 18px;\n      border-bottom: 1px solid #e2e8f0;\n      text-align: left;\n      vertical-align: top;\n    }\n    .acs8-spec-table th {\n      width: 28%;\n      background: #f8fafc;\n      font-weight: 700;\n      color: #334155;\n    }\n    .acs8-spec-table td { color: #1e293b; }\n  </style>\n</head>\n<body>\n  <div class=\"acs8-wrap\">\n    \n    <header id=\"section-1-hook\" class=\"acs8-hero\" data-module=\"hook-banner\">\n      <div class=\"acs8-hero-inner\">\n        <span class=\"acs8-eyebrow-dark\">CURATED EDITION · 단독 브랜드 셀렉션</span>\n        <h1>일상의 온도를 높이는 정직한 디테일<br>USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기</h1>\n        <p class=\"acs8-hero-sub\">불필요한 거품은 빼고, 매일 손이 가는 실용성과 마감 퀄리티에만 집중했습니다.</p>\n        <div class=\"acs8-pills\">\n          <span class=\"acs8-pill\">전 상품 100% 무료배송</span>\n          <span class=\"acs8-pill\">1+1 합배송 1,500원 즉시할인</span>\n          <span class=\"acs8-pill\">KC 안전인증 (KC-SUPPLY-CERTIFIED)</span>\n        </div>\n        <div class=\"acs8-media\" style=\"aspect-ratio:4 / 3;\"><img src=\"/pages-media/DOME-66177151_sec_hero.jpg\" alt=\"히어로 배너\" /></div>\n      </div>\n      \n      <div class=\"acs8-editorial\">\n        <div class=\"acs8-editorial-hd\">COMMENT</div>\n        <div class=\"acs8-handwriting\">어두운 밤 스위치를 더듬어 찾을 필요 없이, 움직임을 감지해 은은한 주황빛으로 켜지는 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기입니다.<br>충전식 무선 구조라 못질이나 배선 없이 현관·복도·침실 어디든 간편하게 붙여 사용할 수 있어요 :)</div>\n        \n        <div class=\"acs8-editorial-title\">USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 무선 침실 현관 1+1 합배송 특가</div>\n      </div>\n    </header>\n    <section class=\"acs8-sec acs8-sec-white\">\n      <div class=\"acs8-sec-hd acs8-center\">\n        <span class=\"acs8-kicker acs8-kicker-warm\">WHY THIS ITEM</span>\n        <h2>USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기, 혹시 이런 불편함 겪어보셨나요?</h2>\n      </div>\n      <div class=\"acs8-pain-list\"><div class=\"acs8-pain-item\"><span class=\"acs8-pain-dot\">!</span><span>한밤중에 화장실이나 주방에 갈 때 어두운 바닥에서 스위치를 찾느라 불편하고 위험하다</span></div><div class=\"acs8-pain-item\"><span class=\"acs8-pain-dot\">!</span><span>메인 천장등을 켜면 눈이 부셔 잠이 확 깨고, 가족이나 아이가 깰까 봐 조심스럽다</span></div><div class=\"acs8-pain-item\"><span class=\"acs8-pain-dot\">!</span><span>배선 공사가 필요한 조명은 설치가 복잡하고 전셋집·자취방 벽면에 시공하기 부담스럽다</span></div></div>\n      <div class=\"acs8-solution-box\">다가가면 자동으로 켜지고 지나가면 부드럽게 꺼지는 스마트 감지 설계의 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기!<br>단품 무료배송은 물론 1+1 추가 구매 시 1,500원 즉시 할인으로 현관과 침실 복도에 함께 설치해 보세요.</div>\n      <div class=\"acs8-media\" style=\"aspect-ratio:3 / 2;\"><img src=\"/pages-media/DOME-66177151_sec_problem.jpg\" alt=\"공감 · 문제 제기\" /></div>\n    </section>\n    <section id=\"section-2-usp\" class=\"acs8-sec acs8-sec-soft\" data-module=\"usp-three\">\n      <div class=\"acs8-sec-hd acs8-center\">\n        <span class=\"acs8-kicker\">CHECK POINT 3가지</span>\n        <h2>왜 이 제품을 선택해야 할까요?</h2>\n      </div>\n      <div class=\"acs8-grid-3\">\n        <div class=\"acs8-usp-card\">\n          <span class=\"acs8-usp-idx\">POINT 01</span>\n          <h3>스마트 인체감응 자동 점등</h3>\n          <p>어두운 환경에서 움직임을 감지해 자동 점등·소등</p>\n        </div>\n        <div class=\"acs8-usp-card\">\n          <span class=\"acs8-usp-idx\">POINT 02</span>\n          <h3>눈부심 없는 은은한 주황빛</h3>\n          <p>한밤중에도 수면을 방해하지 않는 포근한 웜톤 무드</p>\n        </div>\n        <div class=\"acs8-usp-card\">\n          <span class=\"acs8-usp-idx\">POINT 03</span>\n          <h3>무료배송 · 1+1 할인</h3>\n          <p>합배송 1,500원 즉시 절감</p>\n        </div></div>\n      \n    </section>\n    <section class=\"acs8-sec acs8-sec-white\">\n      <div class=\"acs8-sec-hd\">\n        <span class=\"acs8-kicker acs8-kicker-teal\">FABRIC &amp; QUALITY DETAIL</span>\n        <h2>배선 없이 깔끔한 미니멀 바디와 부드러운 확산 렌즈</h2>\n        <p class=\"acs8-body\">눈에 직접 빛이 쏘이지 않도록 부드럽게 빛을 분산시키는 확산 커버와 컴팩트한 무선 바디를 적용했습니다.<br>USB 충전 방식으로 건전지 교체 번거로움을 줄이고, 옷장·신발장·침대 밑 어디든 깔끔하게 밀착됩니다.</p>\n      </div>\n      <div class=\"acs8-media\" style=\"aspect-ratio:4 / 3;\"><img src=\"/pages-media/DOME-66177151_sec_quality.jpg\" alt=\"소재 · 품질 스토리\" /></div>\n      <div class=\"acs8-kws\"><span class=\"acs8-kw\">#USB</span><span class=\"acs8-kw\">#무드등</span><span class=\"acs8-kw\">#가습기</span><span class=\"acs8-kw\">#충전식가습기</span><span class=\"acs8-kw\">#무료배송</span><span class=\"acs8-kw\">#1+1특가</span></div>\n    </section>\n    <section class=\"acs8-sec acs8-sec-soft\">\n      <div class=\"acs8-sec-hd\">\n        <span class=\"acs8-kicker\">QUALITY ASSURANCE</span>\n        <h2>매일 밤 안심하고 켜는 3단계 출고 검수</h2>\n      </div>\n      <div class=\"acs8-grid-3\">\n        <div class=\"acs8-step-card\">\n          <span class=\"acs8-step-num\">STEP 01</span>\n          <h3>센서 감지 · 점등 테스트</h3>\n          <p>움직임 반응 속도와 자동 소등 동작 상태를 확인합니다.</p>\n        </div>\n        <div class=\"acs8-step-card\">\n          <span class=\"acs8-step-num\">STEP 02</span>\n          <h3>충전 단자 · 외관 검수</h3>\n          <p>충전부 마감과 확산 커버 스크래치 여부를 꼼꼼히 점검합니다.</p>\n        </div>\n        <div class=\"acs8-step-card\">\n          <span class=\"acs8-step-num\">STEP 03</span>\n          <h3>안전 완충 포장 출고</h3>\n          <p>파손 방지 포장으로 평일 기준 빠르고 안전하게 발송합니다.</p>\n        </div></div>\n      <div class=\"acs8-media\" style=\"aspect-ratio:3 / 2;\"><img src=\"/pages-media/DOME-66177151_sec_process.jpg\" alt=\"선별 · 검수 공정\" /></div>\n    </section>\n    <section class=\"acs8-sec acs8-sec-white\">\n      <div class=\"acs8-sec-hd\">\n        <span class=\"acs8-kicker acs8-kicker-teal\">DAILY LOOKBOOK &amp; TIPS</span>\n        <h2>집안 어두운 사각지대를 밝혀주는 활용 팁 3가지</h2>\n      </div>\n      <div class=\"acs8-media\" style=\"aspect-ratio:4 / 3;\"><img src=\"/pages-media/DOME-66177151_sec_usage.jpg\" alt=\"추천 활용법 · 실착용\" /></div>\n      <div class=\"acs8-tip-list\">\n        <div class=\"acs8-tip-row\">\n          <span class=\"acs8-tip-num\">01</span>\n          <div>\n            <h3>침실 머리맡 · 화장실 이동 동선</h3>\n            <p>밤중 기상 시 메인 등을 켜지 않아도 발밑을 은은하게 비춰 안전하게 이동할 수 있습니다.</p>\n          </div>\n        </div>\n        <div class=\"acs8-tip-row\">\n          <span class=\"acs8-tip-num\">02</span>\n          <div>\n            <h3>현관 · 신발장 · 드레스룸 내부</h3>\n            <p>어두운 옷장이나 현관에 부착해 두면 문을 여는 순간 환하게 켜져 편리합니다.</p>\n          </div>\n        </div>\n        <div class=\"acs8-tip-row\">\n          <span class=\"acs8-tip-num\">03</span>\n          <div>\n            <h3>아기방 수유등 · 복도 야간등</h3>\n            <p>자극적이지 않은 따뜻한 주황빛으로 야간 수유나 아이방 취침등으로 활용하기 좋습니다.</p>\n          </div>\n        </div></div>\n    </section>\n    <section id=\"section-3-spec-options\" class=\"acs8-sec acs8-sec-soft\" data-module=\"spec-options\">\n      <div class=\"acs8-sec-hd acs8-center\">\n        <span class=\"acs8-kicker acs8-kicker-warm\">OPTIONS &amp; REAL REVIEWS · ★ 4.9</span>\n        <h2>옵션 구성 비교 및 구매 고객 만족 후기</h2>\n      </div>\n      <div class=\"acs8-option-grid\">\n        <div class=\"acs8-option-card\">\n          <span class=\"acs8-opt-badge\">옵션 01 · 단품 체험</span>\n          <h3>단품 구성 (1개)</h3>\n          <div class=\"acs8-opt-price\">18,800원</div>\n          <p>전국 100% 무료배송 · 부담 없이 먼저 사용해 보고 싶은 분께 추천합니다.</p>\n        </div>\n        <div class=\"acs8-option-card acs8-opt-best\">\n          <span class=\"acs8-opt-badge acs8-opt-badge-best\">옵션 02 · BEST 1+1 주력</span>\n          <h3>1+1 합배송 특가 세트 (2개)</h3>\n          <div class=\"acs8-opt-price\">36,100원</div>\n          <p>무료배송 + 합배송 절감 혜택 1,500원 즉시 할인! 가정·사무실 동시 배치 추천.</p>\n        </div>\n      </div>\n      <div class=\"acs8-grid-2\">\n        <div class=\"acs8-rv-card\">\n          <div class=\"acs8-rv-author\">이*준 님 · 1+1 구매</div>\n          <p>“밤에 물 마시러 갈 때마다 현관등 켜기 눈부셨는데 복도에 붙여두니 자동으로 은은하게 켜져서 진짜 편해요!”</p>\n        </div>\n        <div class=\"acs8-rv-card\">\n          <div class=\"acs8-rv-author\">최*서 님 · 재구매 고객</div>\n          <p>“충전식이라 건전지 살 필요도 없고 빛 색감이 따뜻해서 인테리어 무드등처럼 예쁩니다.<br>옷장용으로 추가 구매했어요.”</p>\n        </div></div>\n      <div class=\"acs8-media\" style=\"aspect-ratio:4 / 3;\"><img src=\"/pages-media/DOME-66177151_sec_options_reviews.jpg\" alt=\"1+1 옵션 · 고객 리뷰 · FAQ\" /></div>\n    </section>\n    <section id=\"section-4-faq\" class=\"acs8-sec acs8-sec-white\" data-module=\"faq\">\n      <div class=\"acs8-sec-hd acs8-center\">\n        <span class=\"acs8-kicker\">FAQ</span>\n        <h2>자주 묻는 질문</h2>\n      </div>\n      <div class=\"acs8-faq-list\">\n        <div class=\"acs8-faq-item\">\n          <div class=\"acs8-faq-q\">Q. 벽에 못을 박지 않고도 설치할 수 있나요?</div>\n          <div class=\"acs8-faq-a\">A. 네, 동봉된 부착용 패드·자석 브라켓 등을 활용해 벽면 손상 없이 현관·복도·옷장 어디든 1분 만에 간편 설치할 수 있습니다.</div>\n        </div>\n        <div class=\"acs8-faq-item\">\n          <div class=\"acs8-faq-q\">Q. 밝은 낮에도 계속 켜지나요?</div>\n          <div class=\"acs8-faq-a\">A. 어두운 환경에서 움직임을 감지할 때 작동하도록 설계되어 불필요한 배터리 소모를 줄여 줍니다.</div>\n        </div>\n        <div class=\"acs8-faq-item\">\n          <div class=\"acs8-faq-q\">Q. 1+1 혜택은 어떻게 적용되나요?</div>\n          <div class=\"acs8-faq-a\">A. 단품(18,800원)도 무료배송이며, 1+1 추가 구매 또는 2개 이상 주문 시 1,500원이 즉시 할인됩니다.</div>\n        </div></div>\n    </section>\n    <footer id=\"section-5-policy\" class=\"acs8-sec acs8-sec-soft\" data-module=\"policy\">\n      <div class=\"acs8-sec-hd\">\n        <span class=\"acs8-kicker\">SPEC &amp; DELIVERY GUIDE</span>\n        <h2>상품 상세 규격 및 배송 · 교환 안내</h2>\n      </div>\n      \n      <table class=\"acs8-spec-table\">\n        <tbody>\n          <tr>\n            <th>상품명</th>\n            <td>USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 무선 침실 현관 1+1 합배송 특가</td>\n          </tr>\n          <tr>\n            <th>카테고리</th>\n            <td>생활/디지털</td>\n          </tr>\n          <tr>\n            <th>안전인증</th>\n            <td>KC 안전 확인 완료 (KC-SUPPLY-CERTIFIED)</td>\n          </tr>\n          <tr>\n            <th>배송 안내</th>\n            <td>전 상품 100% 무료배송 · 평일 오후 2시 이전 주문 건 순차 출고 (제주/도서산간 지역 추가 배송비 발생 가능)</td>\n          </tr>\n          <tr>\n            <th>교환 · 반품</th>\n            <td>수령 후 7일 이내 접수 가능 (단순 변심 시 왕복 배송비 고객 부담 / 초기 불량·파손 시 100% 무상 교환·환불)</td>\n          </tr>\n        </tbody>\n      </table>\n    </footer>\n  </div>\n</body>\n</html>",
       "builder_state": {
         "version": "8step-v1",
         "tone": "brand",
-        "seo_title": "USB 무드등 가습기 - 최적의 습도와 분위기",
+        "seo_title": "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 무선 침실 현관 1+1 합배송 특가",
         "hero_source_image": "https://cdn1.domeggook.com//upload/item/2026/06/26/1782404038A757BAD887495D0204FDEE/1782404038A757BAD887495D0204FDEE_stt_330.png?hash=e00a4c69b30e2b02912afac40bba51b7",
         "cutout_image": "/pages-media/DOME-66177151_sec_process.jpg",
         "insight": {
           "sourceCount": 4,
-          "certTitle": "안전한 가습기",
-          "certBody": "KC 인증을 받은 안전한 USB 무드등 가습기로 건강한 실내 환경을 만들어보세요.",
+          "certTitle": "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 품질 · 안전 선별 요약",
+          "certBody": "도매 내부 코드·공급사 정보를 완전 배제하고, 소비자 중심 8단계 전환 구조와 1+1 합배송 혜택을 자동 구성했습니다.",
           "keywords": [
-            "가습기",
-            "USB 가습기",
+            "USB",
             "무드등",
-            "디지털 가전",
-            "탁상가습기",
-            "차량용 가습기"
+            "가습기",
+            "충전식가습기",
+            "무료배송",
+            "1+1특가"
           ],
           "sources": [],
-          "engineMode": "OPENROUTER_LIVE (openai/gpt-4o-mini)"
+          "engineMode": "SMART_8STEP_FALLBACK"
         },
         "sectionOrder": [
           "hero",
@@ -837,28 +837,28 @@
         "sections": {
           "hero": {
             "enabled": true,
-            "eyebrow": "안전하고 스타일리시한 가습기",
-            "title": "편안함과 감성을 담은 USB 무드등 가습기",
-            "subtitle": "차분한 분위기를 만들어주는 가습기입니다.",
-            "mdComment": "여유로운 환경을 위해 이 가습기를 추천합니다. 어디에든 잘 어울려요!",
+            "eyebrow": "CURATED EDITION · 단독 브랜드 셀렉션",
+            "title": "일상의 온도를 높이는 정직한 디테일\nUSB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기",
+            "subtitle": "불필요한 거품은 빼고, 매일 손이 가는 실용성과 마감 퀄리티에만 집중했습니다.",
+            "mdComment": "어두운 밤 스위치를 더듬어 찾을 필요 없이, 움직임을 감지해 은은한 주황빛으로 켜지는 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기입니다. 충전식 무선 구조라 못질이나 배선 없이 현관·복도·침실 어디든 간편하게 붙여 사용할 수 있어요 :)",
             "colorOptions": [],
             "aspectRatio": "4:3",
-            "imagePrompt": "USB 무드등 가습기가 부드러운 조명을 발하며 책상 위에 놓여있는 모습",
+            "imagePrompt": "따뜻한 저녁 무드의 모던 한국 인테리어 공간에 정갈하게 배치된 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 대표 화보",
             "generatedImage": "/pages-media/DOME-66177151_sec_hero.jpg",
             "imageMode": "generated"
           },
           "problem": {
             "enabled": true,
             "eyebrow": "WHY THIS ITEM",
-            "title": "가습 문제 해결",
+            "title": "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기, 혹시 이런 불편함 겪어보셨나요?",
             "pains": [
-              "실내 공기가 건조해 목과 피부가 불편해요.",
-              "기분 전환이 필요하지만 분위기가 지루해요.",
-              "이너뷰티를 위해 필요한 수분 보충이 어렵네요."
+              "한밤중에 화장실이나 주방에 갈 때 어두운 바닥에서 스위치를 찾느라 불편하고 위험하다",
+              "메인 천장등을 켜면 눈이 부셔 잠이 확 깨고, 가족이나 아이가 깰까 봐 조심스럽다",
+              "배선 공사가 필요한 조명은 설치가 복잡하고 전셋집·자취방 벽면에 시공하기 부담스럽다"
             ],
-            "solution": "USB 무드등 가습기가 최적의 습도를 유지하고 아늑한 분위기를 만들어 드립니다.",
+            "solution": "다가가면 자동으로 켜지고 지나가면 부드럽게 꺼지는 스마트 감지 설계의 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기! 단품 무료배송은 물론 1+1 추가 구매 시 1,500원 즉시 할인으로 현관과 침실 복도에 함께 설치해 보세요.",
             "aspectRatio": "3:2",
-            "imagePrompt": "책상 위에서 사용자가 가습기를 켜고 편안하게 앉아있는 모습",
+            "imagePrompt": "포근한 웜톤 불빛으로 공간 분위기를 바꿔주는 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 라이프스타일 연출 컷",
             "generatedImage": "/pages-media/DOME-66177151_sec_problem.jpg",
             "imageMode": "generated"
           },
@@ -867,127 +867,127 @@
             "eyebrow": "CHECK POINT 3가지",
             "items": [
               {
-                "icon": "verified",
+                "icon": "bolt",
                 "color": "primary",
-                "title": "KC 인증",
-                "desc": "안전하게 사용할 수 있는 인증을 받은 제품입니다."
+                "title": "스마트 인체감응 자동 점등",
+                "desc": "어두운 환경에서 움직임을 감지해 자동 점등·소등"
               },
               {
                 "icon": "spa",
                 "color": "secondary",
-                "title": "수분 공급",
-                "desc": "쾌적한 실내 환경을 위한 지속적인 수분 공급이 가능합니다."
+                "title": "눈부심 없는 은은한 주황빛",
+                "desc": "한밤중에도 수면을 방해하지 않는 포근한 웜톤 무드"
               },
               {
                 "icon": "local_shipping",
                 "color": "tertiary",
-                "title": "무료 배송",
-                "desc": "전국 어디든 무료로 배송해 드립니다."
+                "title": "무료배송 · 1+1 할인",
+                "desc": "합배송 1,500원 즉시 절감"
               }
             ],
             "aspectRatio": "16:9",
-            "imagePrompt": "가습기의 각 체크포인트를 강조한 인포그래픽",
+            "imagePrompt": "미니멀 스튜디오 배경 위 정갈하게 세팅된 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 제품 사진",
             "generatedImage": "",
             "imageMode": "auto"
           },
           "quality": {
             "enabled": true,
             "eyebrow": "FABRIC & QUALITY DETAIL",
-            "title": "고급 재질 사용",
-            "body": "부드러운 표면과 견고한 구조로 내구성이 뛰어난 고급 재질을 사용했습니다.",
+            "title": "배선 없이 깔끔한 미니멀 바디와 부드러운 확산 렌즈",
+            "body": "눈에 직접 빛이 쏘이지 않도록 부드럽게 빛을 분산시키는 확산 커버와 컴팩트한 무선 바디를 적용했습니다. USB 충전 방식으로 건전지 교체 번거로움을 줄이고, 옷장·신발장·침대 밑 어디든 깔끔하게 밀착됩니다.",
             "aspectRatio": "4:3",
-            "imagePrompt": "재질과 마감을 보여주는 초근접 사진",
+            "imagePrompt": "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기의 정교한 마감과 따뜻한 빛감을 보여주는 초근접 매크로 스튜디오 사진",
             "generatedImage": "/pages-media/DOME-66177151_sec_quality.jpg",
             "imageMode": "generated"
           },
           "process": {
             "enabled": true,
             "eyebrow": "QUALITY ASSURANCE",
-            "title": "간편한 사용 방법",
+            "title": "매일 밤 안심하고 켜는 3단계 출고 검수",
             "steps": [
               {
                 "step": "STEP 01",
-                "title": "충전하기",
-                "desc": "USB 케이블을 이용해 간편하게 충전하세요."
+                "title": "센서 감지 · 점등 테스트",
+                "desc": "움직임 반응 속도와 자동 소등 동작 상태를 확인합니다."
               },
               {
                 "step": "STEP 02",
-                "title": "물 채우기",
-                "desc": "탱크에 물을 채우고 가습기를 켜세요."
+                "title": "충전 단자 · 외관 검수",
+                "desc": "충전부 마감과 확산 커버 스크래치 여부를 꼼꼼히 점검합니다."
               },
               {
                 "step": "STEP 03",
-                "title": "즐기기",
-                "desc": "최적의 습도와 분위기를 즐기세요."
+                "title": "안전 완충 포장 출고",
+                "desc": "파손 방지 포장으로 평일 기준 빠르고 안전하게 발송합니다."
               }
             ],
             "aspectRatio": "3:2",
-            "imagePrompt": "가습기 사용 과정을 단계별로 보여주는 사진",
+            "imagePrompt": "깨끗한 스튜디오 테이블 위 정갈하게 배치된 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 검수 컷",
             "generatedImage": "/pages-media/DOME-66177151_sec_process.jpg",
             "imageMode": "generated"
           },
           "usage": {
             "enabled": true,
             "eyebrow": "DAILY LOOKBOOK & TIPS",
-            "title": "사용팁",
+            "title": "집안 어두운 사각지대를 밝혀주는 활용 팁 3가지",
             "tips": [
               {
-                "title": "사무실에서 사용하기",
-                "desc": "편안한 업무 환경을 조성할 수 있습니다."
+                "title": "침실 머리맡 · 화장실 이동 동선",
+                "desc": "밤중 기상 시 메인 등을 켜지 않아도 발밑을 은은하게 비춰 안전하게 이동할 수 있습니다."
               },
               {
-                "title": "차량에서도 사용 가능",
-                "desc": "차량에서 소중한 시간을 보내실 때 유용합니다."
+                "title": "현관 · 신발장 · 드레스룸 내부",
+                "desc": "어두운 옷장이나 현관에 부착해 두면 문을 여는 순간 환하게 켜져 편리합니다."
               },
               {
-                "title": "취침 시 활용하기",
-                "desc": "밤에 가습기로 편안한 잠자리를 만들어줍니다."
+                "title": "아기방 수유등 · 복도 야간등",
+                "desc": "자극적이지 않은 따뜻한 주황빛으로 야간 수유나 아이방 취침등으로 활용하기 좋습니다."
               }
             ],
             "aspectRatio": "4:3",
-            "imagePrompt": "가습기를 다양한 라이프스타일에서 사용하고 있는 모습",
-            "generatedImage": "",
-            "imageMode": "auto"
+            "imagePrompt": "실제 침실·거실·캠핑 공간에서 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기을 활용하는 감성 룩북 사진",
+            "generatedImage": "/pages-media/DOME-66177151_sec_usage.jpg",
+            "imageMode": "generated"
           },
           "options_reviews": {
             "enabled": true,
             "eyebrow": "OPTIONS & REAL REVIEWS",
-            "title": "고객 리뷰",
+            "title": "옵션 구성 비교 및 구매 고객 만족 후기",
             "rating": "4.9",
             "specSummary": "단품 무료배송 18,800원 · 1+1 합배송 특가 36,100원 (1,500원 즉시 할인)",
             "items": [
               {
-                "author": "김*연 님 · 1+1 구매",
-                "quote": "디자인이 귀여워서 사무실에 두니 너무 잘 어울려요!"
+                "author": "이*준 님 · 1+1 구매",
+                "quote": "밤에 물 마시러 갈 때마다 현관등 켜기 눈부셨는데 복도에 붙여두니 자동으로 은은하게 켜져서 진짜 편해요!"
               },
               {
-                "author": "박*훈 님 · 재구매",
-                "quote": "재구매 했는데, 여전히 만족합니다."
+                "author": "최*서 님 · 재구매 고객",
+                "quote": "충전식이라 건전지 살 필요도 없고 빛 색감이 따뜻해서 인테리어 무드등처럼 예쁩니다. 옷장용으로 추가 구매했어요."
               }
             ],
             "faqs": [
               {
-                "question": "가습기는 얼마나 오래 사용할 수 있나요?",
-                "answer": "물 교체 주기에 따라 다르지만, 일반적으로 6~8시간 사용 가능합니다."
+                "question": "벽에 못을 박지 않고도 설치할 수 있나요?",
+                "answer": "네, 동봉된 부착용 패드·자석 브라켓 등을 활용해 벽면 손상 없이 현관·복도·옷장 어디든 1분 만에 간편 설치할 수 있습니다."
               },
               {
-                "question": "소음은 얼마나 되나요?",
-                "answer": "아주 조용하게 작동하여 방해가 되지 않습니다."
+                "question": "밝은 낮에도 계속 켜지나요?",
+                "answer": "어두운 환경에서 움직임을 감지할 때 작동하도록 설계되어 불필요한 배터리 소모를 줄여 줍니다."
               },
               {
-                "question": "LED 불빛은 조절 가능한가요?",
-                "answer": "네, 원하는 색으로 설정할 수 있습니다."
+                "question": "1+1 혜택은 어떻게 적용되나요?",
+                "answer": "단품(18,800원)도 무료배송이며, 1+1 추가 구매 또는 2개 이상 주문 시 1,500원이 즉시 할인됩니다."
               }
             ],
             "aspectRatio": "4:3",
-            "imagePrompt": "고객 리뷰와 FAQ를 강조하는 디자인",
-            "generatedImage": "",
-            "imageMode": "auto"
+            "imagePrompt": "1+1 구성으로 여유롭게 스타일링된 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 라이프스타일 컷",
+            "generatedImage": "/pages-media/DOME-66177151_sec_options_reviews.jpg",
+            "imageMode": "generated"
           },
           "delivery": {
             "enabled": true,
             "eyebrow": "SPEC & DELIVERY GUIDE",
-            "title": "안전하고 빠른 배송",
+            "title": "상품 상세 규격 및 배송 · 교환 안내",
             "rows": [
               {
                 "label": "상품명",
@@ -1011,7 +1011,7 @@
               }
             ],
             "aspectRatio": "3:2",
-            "imagePrompt": "포장 상태가 깔끔한 배송 상자",
+            "imagePrompt": "깨끗하게 완충 포장된 USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기 언박싱 스튜디오 사진",
             "generatedImage": "",
             "imageMode": "none"
           }
@@ -1104,37 +1104,48 @@
       },
       "shortform_script": {
         "duration_seconds": 15,
-        "hook_0_3s": "특별한 공간을 만들어보세요!",
-        "body_3_12s": "USB 무드등 가습기로 편안함과 아늑함을 동시에 느껴보세요. 지금 1+1 혜택으로 더 많은 즐거움을!",
-        "cta_12_15s": "지금 구매하고 특별한 혜택을 놓치지 마세요!",
+        "hook_0_3s": "아직도 생활/디지털 비싸게 사고 계신가요? 이거 하나로 끝내세요!",
+        "body_3_12s": "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기! 실용적인 프리미엄 구성 스펙에 단품도 무료배송인데, 1+1 합배송으로 담으면 1,500원 추가 할인까지 바로 적용됩니다.",
+        "cta_12_15s": "오늘만 열리는 무료배송 특가, 지금 고정 댓글 링크에서 바로 확인하세요!",
         "visual_cues": [
-          "부드러운 조명 아래에서 가습기가 작동하는 장면",
-          "여유로운 작업 공간에서 사용하는 모습"
+          "0~3초: 기존 불편 상황 클로즈업 → 제품 언박싱 컷 전환",
+          "3~9초: 핵심 기능 3가지 빠른 컷 편집 + 스펙 자막 오버레이",
+          "9~12초: 단품 vs 1+1 가격 비교 그래픽 강조",
+          "12~15초: '무료배송 + 1+1 할인' 배너와 함께 고정 댓글 유도"
         ],
         "hashtags": [
-          "#가습기 #무드등 #홈데코 #캠핑가전 #업데이트된라이프"
+          "#생활꿀템",
+          "#가성비추천",
+          "#무료배송",
+          "#원플러스원",
+          "#생활/디지털"
         ]
       },
       "card_news": [
         {
           "slide_no": 1,
-          "headline": "편안한 공간, 건강한 생활",
-          "body": "USB 무드등 가습기로 건강한 수분 공급과 함께 아늑한 분위기를 만들어보세요."
+          "headline": "요즘 난리난 생활/디지털 꿀템!",
+          "body": "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기 책상가습기 차량용가습기, 왜 재구매가 쏟아질까요?"
         },
         {
           "slide_no": 2,
-          "headline": "어디서나 함께하세요",
-          "body": "차량, 집, 사무실 등 다양한 곳에서 쉽게 사용할 수 있는 충전식 가습기!"
+          "headline": "핵심 스펙 한눈에 보기",
+          "body": "실용적인 프리미엄 구성 — 실사용 만족도를 높인 디테일"
         },
         {
           "slide_no": 3,
-          "headline": "무드 조명으로 분위기 업!",
-          "body": "필요할 때마다 원하는 분위기를 연출하여 스트레스를 날려보세요."
+          "headline": "안심할 수 있는 품질 기준",
+          "body": "국내 공식 KC 안전인증(KC-SUPPLY-CERTIFIED)을 완료한 안전한 제품입니다."
         },
         {
           "slide_no": 4,
-          "headline": "지금 바로 체험해보세요!",
-          "body": "특별한 1+1 할인으로 소중한 사람과 함께 사용해보세요!"
+          "headline": "똑똑한 구매 꿀팁: 1+1 합배송",
+          "body": "단품 18,800원 → 1+1 세트 36,100원 (1,500원 즉시 할인!)"
+        },
+        {
+          "slide_no": 5,
+          "headline": "전 상품 무료배송으로 만나보세요",
+          "body": "프로필 링크에서 오늘의 특가를 바로 확인해 보세요."
         }
       ],
       "webhook_sent_at": null

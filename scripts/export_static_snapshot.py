@@ -26,9 +26,15 @@ from app.main import app  # noqa: E402
 
 
 def _rewrite_media_refs(obj, copied_names: set[str]):
+    import re
+
     if isinstance(obj, str):
         for name in copied_names:
-            obj = obj.replace(f"/generated/{name}", f"/pages-media/{name}")
+            obj = re.sub(
+                rf"/generated/{re.escape(name)}(\?v=\d+)?",
+                f"/pages-media/{name}",
+                obj,
+            )
         return obj
     if isinstance(obj, list):
         return [_rewrite_media_refs(x, copied_names) for x in obj]

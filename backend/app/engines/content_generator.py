@@ -327,6 +327,27 @@ def generate_copy_with_gemini(
         return payload, "GEMINI_LIVE"
     except Exception as e:
         print(f"Gemini API invocation fallback triggered: {e}")
+        # Auto-fallback to server .env OPENROUTER_API_KEY if an explicit/stale Gemini key failed
+        server_or = (settings.openrouter_api_key or "").strip()
+        if server_or:
+            try:
+                schema_hint = json.dumps(GeneratedContentPayload.model_json_schema(), ensure_ascii=False)
+                or_prompt = f"{prompt}\n\n반드시 아래 JSON 스키마를 정확히 따르는 순수 JSON 객체만 출력하세요:\n{schema_hint}"
+                raw_text, _used_model = openrouter_chat_completion(
+                    api_key=server_or,
+                    prompt=or_prompt,
+                    json_mode=True,
+                    timeout=45,
+                )
+                cleaned_json = re.sub(r"```json\s*|```\s*", "", raw_text, flags=re.IGNORECASE).strip()
+                start = cleaned_json.find("{")
+                end = cleaned_json.rfind("}")
+                if start >= 0 and end > start:
+                    cleaned_json = cleaned_json[start : end + 1]
+                payload = GeneratedContentPayload.model_validate_json(cleaned_json)
+                return payload, "OPENROUTER_LIVE"
+            except Exception as or_e:
+                print(f"OpenRouter copy fallback also skipped: {or_e}")
         return _build_fallback_payload(product), "OFFLINE_FALLBACK"
 
 

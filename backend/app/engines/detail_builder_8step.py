@@ -941,7 +941,8 @@ def _download_image_bytes(url_or_path: str, timeout: int = 12) -> tuple[bytes, s
             return base64.b64decode(m.group(2)), m.group(1)
         return None
     if url_or_path.startswith("/generated/") or url_or_path.startswith("/products/"):
-        local_path = WORKSPACE_ROOT / "frontend" / "public" / url_or_path.lstrip("/")
+        clean_rel = url_or_path.split("?", 1)[0].lstrip("/")
+        local_path = WORKSPACE_ROOT / "frontend" / "public" / clean_rel
         if local_path.exists():
             ext = local_path.suffix.lower()
             mime = "image/png" if ext == ".png" else "image/webp" if ext == ".webp" else "image/jpeg"
@@ -1100,6 +1101,25 @@ def build_8section_with_gemini(
                     break
             except Exception as e:
                 print(f"8-section Gemini attempt {model} skipped: {e}")
+
+        # Auto-fallback to server .env OPENROUTER_API_KEY if an explicit/stale Gemini key failed
+        if not parsed:
+            server_or = (get_settings().openrouter_api_key or "").strip()
+            if server_or:
+                try:
+                    raw_text, or_model = openrouter_chat_completion(
+                        api_key=server_or,
+                        prompt=prompt_text,
+                        image_data_uri=hero_data_uri,
+                        json_mode=True,
+                        timeout=45,
+                    )
+                    obj = _parse_json_safely(raw_text)
+                    if obj and (obj.get("hero") or obj.get("keywords")):
+                        parsed = obj
+                        used_label = f"OPENROUTER_LIVE ({or_model})"
+                except Exception as e:
+                    print(f"8-section OpenRouter fallback skipped: {e}")
 
     if not parsed:
         return fallback, "SMART_8STEP_FALLBACK"
@@ -1405,6 +1425,18 @@ def generate_section_photo_with_gemini(
                 errors.append(f"[{label}] {str(e)[:120]}")
 
         if not raw_img_bytes:
+            # Auto-fallback to server .env OPENROUTER_API_KEY if an explicit/stale Gemini key failed
+            server_or = (get_settings().openrouter_api_key or "").strip()
+            if server_or:
+                raw_img_bytes, _mime, used_model = openrouter_generate_image(
+                    api_key=server_or,
+                    prompt=full_prompt,
+                    aspect_ratio=aspect_ratio,
+                    ref_image_data_uri=ref_data_uri,
+                    timeout=65,
+                )
+
+        if not raw_img_bytes:
             joined = " / ".join(errors)
             if "402" in joined or "prepayment credits are depleted" in joined.lower():
                 raise RuntimeError(
@@ -1414,6 +1446,8 @@ def generate_section_photo_with_gemini(
             raise RuntimeError(f"실사 이미지 생성 실패 — {' / '.join(errors[:3])}")
 
     # Center-crop fit to exact 860px detail-page spec
+    import time
+
     spec = ASPECT_SPECS.get(aspect_ratio, ASPECT_SPECS["4:3"])
     img = Image.open(io.BytesIO(raw_img_bytes)).convert("RGB")
     fitted = ImageOps.fit(img, (spec["w"], spec["h"]), method=Image.Resampling.LANCZOS)
@@ -1424,7 +1458,7 @@ def generate_section_photo_with_gemini(
     fitted.save(out_path, format="JPEG", quality=90, optimize=True)
 
     return {
-        "image_url": f"/generated/{fname}",
+        "image_url": f"/generated/{fname}?v={int(time.time())}",
         "model": used_model,
         "width": spec["w"],
         "height": spec["h"],

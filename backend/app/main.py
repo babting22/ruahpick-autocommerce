@@ -6,8 +6,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
+from app.config import WORKSPACE_ROOT
 from app.db.database import init_db
 from app.engines.order_inventory_worker import start_scheduler
 from app.routers import contents, cs, dashboard, orders, products
@@ -61,7 +63,18 @@ async def add_private_network_access_header(request: Request, call_next):
     response = await call_next(request)
     if request.headers.get("access-control-request-private-network") == "true":
         response.headers["Access-Control-Allow-Private-Network"] = "true"
+    if request.url.path.startswith(("/generated/", "/products/")):
+        response.headers.setdefault("Access-Control-Allow-Origin", "*")
+        response.headers["Cache-Control"] = "no-store, must-revalidate"
     return response
+
+_GENERATED_DIR = WORKSPACE_ROOT / "frontend" / "public" / "generated"
+_GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/generated", StaticFiles(directory=str(_GENERATED_DIR)), name="generated")
+
+_PRODUCTS_DIR = WORKSPACE_ROOT / "frontend" / "public" / "products"
+if _PRODUCTS_DIR.exists():
+    app.mount("/products", StaticFiles(directory=str(_PRODUCTS_DIR)), name="products")
 
 app.include_router(dashboard.router)
 app.include_router(products.router)

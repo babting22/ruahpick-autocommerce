@@ -85,8 +85,16 @@ async function resolveActiveApiBase(): Promise<string> {
 
 export const API_BASE = ENV_API_BASE;
 
-export function prefixAssetPath(url: string): string {
-  if (!url || !BASE_PATH) return url;
+export function prefixAssetPath(url: string, liveBase?: string): string {
+  if (!url) return url;
+  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
+    return url;
+  }
+  const cleanLive = (liveBase || "").replace(/\/+$/, "");
+  if (cleanLive && (url.startsWith("/generated/") || url.startsWith("/products/"))) {
+    return `${cleanLive}${url}`;
+  }
+  if (!BASE_PATH) return url;
   if (url.startsWith(`${BASE_PATH}/`)) return url;
   if (
     url.startsWith("/generated/") ||
@@ -98,38 +106,58 @@ export function prefixAssetPath(url: string): string {
   return url;
 }
 
-function rewriteDetailHtmlAssets(html: string): string {
-  if (!html || !BASE_PATH) return html;
-  return html
-    .replaceAll('src="/pages-media/', `src="${BASE_PATH}/pages-media/`)
-    .replaceAll("src='/pages-media/", `src='${BASE_PATH}/pages-media/`)
-    .replaceAll('src="/generated/', `src="${BASE_PATH}/generated/`)
-    .replaceAll("src='/generated/", `src='${BASE_PATH}/generated/`)
-    .replaceAll('src="/products/', `src="${BASE_PATH}/products/`)
-    .replaceAll("src='/products/", `src='${BASE_PATH}/products/`);
+function rewriteDetailHtmlAssets(html: string, liveBase?: string): string {
+  if (!html) return html;
+  const cleanLive = (liveBase || "").replace(/\/+$/, "");
+  let out = html;
+  if (cleanLive) {
+    out = out
+      .replaceAll('src="/generated/', `src="${cleanLive}/generated/`)
+      .replaceAll("src='/generated/", `src='${cleanLive}/generated/`)
+      .replaceAll('src="/products/', `src="${cleanLive}/products/`)
+      .replaceAll("src='/products/", `src='${cleanLive}/products/`);
+  } else if (BASE_PATH) {
+    out = out
+      .replaceAll('src="/generated/', `src="${BASE_PATH}/generated/`)
+      .replaceAll("src='/generated/", `src='${BASE_PATH}/generated/`)
+      .replaceAll('src="/products/', `src="${BASE_PATH}/products/`)
+      .replaceAll("src='/products/", `src='${BASE_PATH}/products/`);
+  }
+  if (BASE_PATH) {
+    out = out
+      .replaceAll('src="/pages-media/', `src="${BASE_PATH}/pages-media/`)
+      .replaceAll("src='/pages-media/", `src='${BASE_PATH}/pages-media/`);
+  }
+  return out;
 }
 
-function rewriteContentAssets(content: ProductContentData): ProductContentData {
-  if (!BASE_PATH) return content;
-  const cloned: ProductContentData = {
+function rewriteContentAssets<T extends Record<string, any>>(content: T, liveBase?: string): T {
+  if (!content) return content;
+  if (!BASE_PATH && !liveBase) return content;
+  const cloned: Record<string, any> = {
     ...content,
-    detail_html: rewriteDetailHtmlAssets(content.detail_html || ""),
+    ...(typeof content.detail_html === "string"
+      ? { detail_html: rewriteDetailHtmlAssets(content.detail_html, liveBase) }
+      : {}),
+    ...(typeof content.image_url === "string"
+      ? { image_url: prefixAssetPath(content.image_url, liveBase) }
+      : {}),
   };
   if (cloned.builder_state?.sections) {
     const nextSections: Record<string, any> = {};
     for (const [k, sec] of Object.entries(cloned.builder_state.sections)) {
       nextSections[k] = {
-        ...sec,
-        generatedImage: prefixAssetPath(sec?.generatedImage || ""),
+        ...(sec as any),
+        generatedImage: prefixAssetPath((sec as any)?.generatedImage || "", liveBase),
       };
     }
     cloned.builder_state = {
       ...cloned.builder_state,
-      cutout_image: prefixAssetPath(cloned.builder_state.cutout_image || ""),
+      cutout_image: prefixAssetPath(cloned.builder_state.cutout_image || "", liveBase),
       sections: nextSections,
     };
   }
-  return cloned;
+  return cloned as T;
 }
 
 export interface DashboardKPI {
@@ -576,8 +604,9 @@ export const api = {
       return rewriteContentAssets(hit);
     }
     try {
+      const liveBase = await resolveActiveApiBase();
       const data = await apiFetch<ProductContentData>(`/api/contents/${productId}`);
-      return rewriteContentAssets(data);
+      return rewriteContentAssets(data, liveBase);
     } catch (err) {
       if (IS_STATIC_MODE) {
         const snap = await getStaticSnapshot();
@@ -587,26 +616,32 @@ export const api = {
       throw err;
     }
   },
-  generateContent: (
+  generateContent: async (
     productId: string,
     dispatchWebhook = false,
     tone: "brand" | "premium" | "deal" = "brand",
     apiKey?: string
-  ) =>
-    apiFetch<any>(`/api/contents/${productId}/generate`, {
+  ) => {
+    const liveBase = await resolveActiveApiBase();
+    const res = await apiFetch<any>(`/api/contents/${productId}/generate`, {
       method: "POST",
       body: JSON.stringify({
         dispatch_webhook: dispatchWebhook,
         tone,
         ...(apiKey ? { api_key: apiKey } : {}),
       }),
-    }),
-  saveBuilderState: (productId: string, builderState: BuilderState) =>
-    apiFetch<any>(`/api/contents/${productId}/builder/save`, {
+    });
+    return rewriteContentAssets(res, liveBase);
+  },
+  saveBuilderState: async (productId: string, builderState: BuilderState) => {
+    const liveBase = await resolveActiveApiBase();
+    const res = await apiFetch<any>(`/api/contents/${productId}/builder/save`, {
       method: "POST",
       body: JSON.stringify({ builder_state: builderState }),
-    }),
-  generateSectionImage: (
+    });
+    return rewriteContentAssets(res, liveBase);
+  },
+  generateSectionImage: async (
     productId: string,
     payload: {
       section_key: string;
@@ -614,23 +649,29 @@ export const api = {
       aspect_ratio?: string;
       api_key?: string;
     }
-  ) =>
-    apiFetch<any>(`/api/contents/${productId}/builder/generate-image`, {
+  ) => {
+    const liveBase = await resolveActiveApiBase();
+    const res = await apiFetch<any>(`/api/contents/${productId}/builder/generate-image`, {
       method: "POST",
       body: JSON.stringify(payload),
-    }),
-  composeCutoutImage: (
+    });
+    return rewriteContentAssets(res, liveBase);
+  },
+  composeCutoutImage: async (
     productId: string,
     payload: {
       section_key?: string;
       aspect_ratio?: string;
       source_image_url?: string;
     }
-  ) =>
-    apiFetch<any>(`/api/contents/${productId}/builder/compose-cutout`, {
+  ) => {
+    const liveBase = await resolveActiveApiBase();
+    const res = await apiFetch<any>(`/api/contents/${productId}/builder/compose-cutout`, {
       method: "POST",
       body: JSON.stringify(payload),
-    }),
+    });
+    return rewriteContentAssets(res, liveBase);
+  },
   publishToNaverSmartStore: (
     productId: string,
     payload?: { leaf_category_id?: string; display_status?: "ON" | "WAIT" }

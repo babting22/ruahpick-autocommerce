@@ -485,12 +485,22 @@ export default function ContentStudioPage() {
               className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs"
             />
           </div>
-          <button
-            onClick={() => setShowKeyInput(false)}
-            className="px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
-          >
-            닫기
-          </button>
+          <div className="flex items-center gap-2">
+            {apiKeyOverride && (
+              <button
+                onClick={() => handleSaveApiKey("")}
+                className="px-3 py-2 rounded-lg border border-amber-400 bg-white text-amber-800 text-xs font-semibold hover:bg-amber-100 whitespace-nowrap"
+              >
+                초기화 (서버 .env 키 사용)
+              </button>
+            )}
+            <button
+              onClick={() => setShowKeyInput(false)}
+              className="px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+            >
+              닫기
+            </button>
+          </div>
         </div>
       )}
 
