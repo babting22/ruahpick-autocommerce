@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     domaemae_api_key: str = ""
     onchannel_api_key: str = ""
     ownerclan_api_key: str = ""
+    ownerclan_username: str = ""
+    ownerclan_password: str = ""
 
     # Market APIs (SmartStore / Coupang Wing & optional Coupang Partners)
     naver_client_id: str = ""

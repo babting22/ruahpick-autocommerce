@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.adapters.notifications import DispatchResult, dispatch_sns_webhook
-from app.adapters.suppliers import DomemaeLiveAdapter, MockSupplierAdapter
+from app.adapters.suppliers import DomemaeLiveAdapter, MockSupplierAdapter, OwnerclanLiveAdapter
 from app.config import WORKSPACE_ROOT, get_settings
 from app.db.models import Product, ProductContent
 from app.engines.detail_builder_8step import (
@@ -313,9 +313,9 @@ def sanitize_customer_specs(specs: dict[str, Any] | None) -> dict[str, Any]:
     if not specs:
         return {}
     banned_keywords = [
-        "도매", "도매매", "도매꾹", "공급사", "원문", "원문링크", "링크", "url",
+        "도매", "도매매", "도매꾹", "오너클랜", "온채널", "공급사", "원문", "원문링크", "링크", "url",
         "배송조건", "상품번호", "코드", "id", "비고", "수수료", "공급가", "마진",
-        "시중", "판매처", "시장검증", "시장조회", "기준가"
+        "시중", "판매처", "시장검증", "시장조회", "기준가", "가격정책", "추천스마트스토어"
     ]
     cleaned = {}
     for k, v in specs.items():
@@ -394,11 +394,13 @@ def generate_and_save_content(
 ) -> dict[str, Any]:
     """Generate 8-section 860px HTML (Ruah Studio engine) + 15s shortform + card news and persist."""
     settings = get_settings()
-    supplier_adapter = (
-        DomemaeLiveAdapter()
-        if (settings.domaemae_api_key and product.supplier_name in ("도매매", "도매꾹") or str(product.supplier_product_code).startswith("DOME-"))
-        else MockSupplierAdapter()
-    )
+    code_str = str(product.supplier_product_code or "")
+    if code_str.startswith("OWN-") or (settings.ownerclan_username and product.supplier_name == "오너클랜"):
+        supplier_adapter = OwnerclanLiveAdapter()
+    elif (settings.domaemae_api_key and product.supplier_name in ("도매매", "도매꾹")) or code_str.startswith("DOME-"):
+        supplier_adapter = DomemaeLiveAdapter()
+    else:
+        supplier_adapter = MockSupplierAdapter()
 
     supplier_desc = supplier_adapter.fetch_product_detail_desc(product.supplier_product_code)
     supplier_images = supplier_desc.get("image_urls", [])
