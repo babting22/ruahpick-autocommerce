@@ -29,7 +29,10 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_service_role_key: str = ""
 
-    # Gemini API (google-genai >= 3.5.0, Interactions API)
+    # AI Providers: OpenRouter unified token (sk-or-v1-...) or direct Gemini API (AIza...)
+    openrouter_api_key: str = ""
+    openrouter_text_model: str = "google/gemini-2.5-flash"
+    openrouter_image_model: str = "google/gemini-2.5-flash-image"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-4-hydrogen"
 

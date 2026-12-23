@@ -137,3 +137,55 @@ class TestContentGeneratorPhase2:
         assert res.status_code == 200
         assert captured["url"] == "https://hooks.n8n.local/webhook/sns-publish"
         assert "후킹!" in captured["body"]
+
+    def test_openrouter_key_routing_and_image_extraction(self, monkeypatch):
+        """OpenRouter 토큰(sk-or-v1-...) 자동 인식 및 텍스트·이미지 응답 파싱 검증."""
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        import app.adapters.openrouter as or_mod
+        from app.engines.detail_builder_8step import generate_section_photo_with_gemini
+
+        assert or_mod.is_openrouter_key("sk-or-v1-abc123") is True
+        assert or_mod.is_openrouter_key("AIzaSyFakeKey") is False
+
+        provider, key = or_mod.resolve_ai_provider_and_key("sk-or-v1-testtoken")
+        assert provider == "openrouter"
+        assert key == "sk-or-v1-testtoken"
+
+        provider_g, _ = or_mod.resolve_ai_provider_and_key("AIzaSyTestKey")
+        assert provider_g == "gemini"
+
+        # Build valid 16x16 PNG data URI returned in OpenRouter message.images format
+        buf = BytesIO()
+        Image.new("RGB", (16, 16), (220, 200, 180)).save(buf, format="PNG")
+        b64_png = base64.b64encode(buf.getvalue()).decode("ascii")
+        fake_or_resp = {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "Generated",
+                        "images": [
+                            {"image_url": {"url": f"data:image/png;base64,{b64_png}"}}
+                        ],
+                    }
+                }
+            ]
+        }
+        monkeypatch.setattr(or_mod, "_openrouter_post", lambda api_key, payload, timeout=55: fake_or_resp)
+
+        db = _make_memory_session()
+        prod = _create_sample_product(db)
+        prod.supplier_product_code = "DM-OR-TEST"
+        res = generate_section_photo_with_gemini(
+            product=prod,
+            section_key="hero",
+            prompt="따뜻한 미니멀 테이블 위 무드등 실사",
+            aspect_ratio="4:3",
+            api_key="sk-or-v1-testtoken",
+        )
+        assert res["model"].startswith("openrouter/")
+        assert res["width"] == 860
+        assert res["height"] == 645
+        assert res["image_url"].startswith("/generated/DM-OR-TEST_sec_hero")

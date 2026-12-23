@@ -224,10 +224,13 @@ export default function ContentStudioPage() {
     }
   };
 
-  const handleGenerateSectionPhoto = async (secKey: string, silent = false) => {
-    if (!selectedId || !builderState) return false;
+  const handleGenerateSectionPhoto = async (
+    secKey: string,
+    silent = false
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!selectedId || !builderState) return { ok: false, error: "상품이 선택되지 않았습니다." };
     const sec = builderState.sections[secKey];
-    if (!sec) return false;
+    if (!sec) return { ok: false, error: "섹션을 찾을 수 없습니다." };
     setGeneratingSec(secKey);
     if (!silent) {
       setErrorMsg(null);
@@ -251,12 +254,13 @@ export default function ContentStudioPage() {
           `[${sectionMeta[secKey]?.num} ${sectionMeta[secKey]?.name}] 860px 실사 이미지 생성 완료 (${res.model})`
         );
       }
-      return true;
+      return { ok: true };
     } catch (e: any) {
+      const msg = e?.message || "알 수 없는 오류";
       if (!silent) {
-        setErrorMsg(`[${sectionMeta[secKey]?.name}] ${e.message}`);
+        setErrorMsg(`[${sectionMeta[secKey]?.name}] ${msg}`);
       }
-      return false;
+      return { ok: false, error: msg };
     } finally {
       setGeneratingSec(null);
     }
@@ -283,13 +287,14 @@ export default function ContentStudioPage() {
     let okCount = 0;
     let failCount = 0;
     for (const key of targets) {
-      const ok = await handleGenerateSectionPhoto(key, true);
-      if (ok) okCount++;
+      const res = await handleGenerateSectionPhoto(key, true);
+      if (res.ok) okCount++;
       else {
         failCount++;
         if (okCount === 0) {
           setErrorMsg(
-            "실사 이미지 생성 API 호출에 실패했습니다. 상단 [Gemini API 키 설정]에서 유효한 AI Studio 키를 입력하거나 서버 .env 설정을 확인해 주세요."
+            res.error ||
+              "실사 이미지 생성 API 호출에 실패했습니다. 상단 [AI 키 설정]에서 OpenRouter 토큰(sk-or-v1-...) 또는 Gemini 키를 입력하거나 서버 .env(OPENROUTER_API_KEY) 설정을 확인해 주세요."
           );
           break;
         }
@@ -429,7 +434,13 @@ export default function ContentStudioPage() {
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
           >
             <KeyRound className="w-3.5 h-3.5 text-amber-600" />
-            <span>{apiKeyOverride ? "API 키 적용됨" : "Gemini 키 설정"}</span>
+            <span>
+              {apiKeyOverride
+                ? apiKeyOverride.trim().toLowerCase().startsWith("sk-or-")
+                  ? "OpenRouter 키 적용됨"
+                  : "Gemini 키 적용됨"
+                : "AI 키 설정 (OpenRouter)"}
+            </span>
           </button>
           <button
             onClick={handleDownloadPng}
@@ -454,18 +465,23 @@ export default function ContentStudioPage() {
         </div>
       </div>
 
-      {/* Optional Gemini API Key Override Bar */}
+      {/* Optional OpenRouter / Gemini API Key Override Bar */}
       {showKeyInput && (
         <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <div className="flex-1">
-            <div className="text-xs font-bold text-amber-900 mb-1">
-              Gemini API 키 오버라이드 (선택 — 비워두면 서버 .env 키를 자동 사용합니다)
+            <div className="text-xs font-bold text-amber-900 mb-1 flex flex-wrap items-center gap-2">
+              <span>OpenRouter / Gemini API 키 설정 (비워두면 서버 .env의 OPENROUTER_API_KEY 또는 GEMINI_API_KEY 사용)</span>
+              {apiKeyOverride.trim().toLowerCase().startsWith("sk-or-") && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                  OpenRouter 자동 인식됨
+                </span>
+              )}
             </div>
             <input
               type="password"
               value={apiKeyOverride}
               onChange={(e) => handleSaveApiKey(e.target.value)}
-              placeholder="AIza... (실사 생성·웹서치에 사용할 Google AI Studio API 키)"
+              placeholder="sk-or-v1-... (OpenRouter 토큰) 또는 AIza... (Google AI Studio 키)"
               className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs"
             />
           </div>

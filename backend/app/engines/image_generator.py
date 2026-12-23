@@ -304,8 +304,9 @@ def generate_brand_visuals_with_ai(
     if len(existing["scene_images"]) >= 2 and existing["detail_texture_image"]:
         return existing
 
-    settings = get_settings()
-    api_key = (settings.gemini_api_key or "").strip()
+    from app.adapters.openrouter import openrouter_generate_image, resolve_ai_provider_and_key
+
+    provider, api_key = resolve_ai_provider_and_key()
     if not api_key:
         return existing
 
@@ -314,10 +315,6 @@ def generate_brand_visuals_with_ai(
     ref_img = Image.open(io.BytesIO(ref_bytes)).convert("RGB") if ref_bytes else None
 
     try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(api_key=api_key)
         generated_scenes: list[str] = list(existing["scene_images"])
         detail_url: str | None = existing["detail_texture_image"]
 
@@ -330,29 +327,59 @@ def generate_brand_visuals_with_ai(
         if detail_prompt and not (GENERATED_DIR / detail_fname).exists():
             tasks.append((detail_fname, detail_prompt))
 
-        for fname, prompt_text in tasks:
-            contents: list[Any] = [
-                f"{prompt_text}. Preserve the exact product design, colors, and pattern from the reference image. "
-                "Full-bleed continuous editorial photograph, zero text, zero borders, zero split panels."
-            ]
-            if ref_img is not None:
-                contents.append(ref_img)
+        if provider == "openrouter":
+            import base64
 
-            resp = client.models.generate_content(
-                model="gemini-2.5-flash-image-preview",
-                contents=contents,
-                config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
+            ref_uri = (
+                f"data:image/jpeg;base64,{base64.b64encode(ref_bytes).decode('ascii')}"
+                if ref_bytes
+                else None
             )
-            for part in getattr(resp, "parts", []) or []:
-                inline = getattr(part, "inline_data", None)
-                if inline and getattr(inline, "data", None):
-                    out_path = GENERATED_DIR / fname
-                    out_path.write_bytes(inline.data)
-                    if "_look_" in fname:
-                        generated_scenes.append(f"/generated/{fname}")
-                    else:
-                        detail_url = f"/generated/{fname}"
-                    break
+            for fname, prompt_text in tasks:
+                full_p = (
+                    f"{prompt_text}. Preserve the exact product design, colors, and pattern from the reference image. "
+                    "Full-bleed continuous editorial photograph, zero text, zero borders, zero split panels."
+                )
+                img_bytes, _mime, _model = openrouter_generate_image(
+                    api_key=api_key,
+                    prompt=full_p,
+                    aspect_ratio="4:3",
+                    ref_image_data_uri=ref_uri,
+                )
+                out_path = GENERATED_DIR / fname
+                out_path.write_bytes(img_bytes)
+                if "_look_" in fname:
+                    generated_scenes.append(f"/generated/{fname}")
+                else:
+                    detail_url = f"/generated/{fname}"
+        else:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=api_key)
+            for fname, prompt_text in tasks:
+                contents: list[Any] = [
+                    f"{prompt_text}. Preserve the exact product design, colors, and pattern from the reference image. "
+                    "Full-bleed continuous editorial photograph, zero text, zero borders, zero split panels."
+                ]
+                if ref_img is not None:
+                    contents.append(ref_img)
+
+                resp = client.models.generate_content(
+                    model="gemini-2.5-flash-image-preview",
+                    contents=contents,
+                    config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
+                )
+                for part in getattr(resp, "parts", []) or []:
+                    inline = getattr(part, "inline_data", None)
+                    if inline and getattr(inline, "data", None):
+                        out_path = GENERATED_DIR / fname
+                        out_path.write_bytes(inline.data)
+                        if "_look_" in fname:
+                            generated_scenes.append(f"/generated/{fname}")
+                        else:
+                            detail_url = f"/generated/{fname}"
+                        break
 
         return {
             "scene_images": generated_scenes,

@@ -985,10 +985,11 @@ def build_8section_with_gemini(
     supplier_raw_text: str = "",
     tone: str = "brand",
 ) -> tuple[dict[str, Any], str]:
-    """Port of Ruah's Gemini Web-Search + Vision 8-section generator with graceful fallback."""
+    """8-section detail page generator supporting both OpenRouter (sk-or-...) and Gemini API."""
+    from app.adapters.openrouter import openrouter_chat_completion, resolve_ai_provider_and_key
+
     fallback = build_smart_8section_state(product, tone=tone)
-    settings = get_settings()
-    resolved_key = (api_key if api_key is not None else settings.gemini_api_key).strip()
+    provider, resolved_key = resolve_ai_provider_and_key(api_key)
     if not resolved_key:
         return fallback, "SMART_8STEP_FALLBACK"
 
@@ -1031,55 +1032,74 @@ def build_8section_with_gemini(
     parts: list[dict[str, Any]] = [{"text": prompt_text}]
     hero_url = (product.image_urls or [""])[0]
     hero_dl = _download_image_bytes(hero_url)
+    hero_data_uri: str | None = None
     if hero_dl:
         raw_bytes, mime = hero_dl
-        parts.append({"inlineData": {"mimeType": mime, "data": base64.b64encode(raw_bytes).decode("ascii")}})
-
-    attempts = [
-        ("gemini-3.5-flash-lite", True, False),
-        ("gemini-3.6-flash", True, False),
-        ("gemini-4-hydrogen", True, False),
-        ("gemini-3.5-flash-lite", False, True),
-        ("gemini-3.6-flash", False, True),
-        ("gemini-4-hydrogen", False, True),
-    ]
+        b64_hero = base64.b64encode(raw_bytes).decode("ascii")
+        hero_data_uri = f"data:{mime};base64,{b64_hero}"
+        parts.append({"inlineData": {"mimeType": mime, "data": b64_hero}})
 
     parsed: dict[str, Any] | None = None
     sources: list[dict[str, str]] = []
     used_label = "SMART_8STEP_FALLBACK"
 
-    for model, use_search, force_json in attempts:
+    if provider == "openrouter":
         try:
-            body: dict[str, Any] = {
-                "contents": [{"parts": parts}],
-                "generationConfig": {
-                    "thinkingConfig": {"thinkingLevel": "low" if model == "gemini-4-hydrogen" else "minimal"}
-                },
-            }
-            if force_json and not use_search:
-                body["generationConfig"]["responseMimeType"] = "application/json"
-            if use_search:
-                body["tools"] = [{"googleSearch": {}}]
-
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(resolved_key)}"
-            resp = _http_post_json(url, body, timeout=30)
-
-            cand = (resp.get("candidates") or [{}])[0]
-            text_chunks = [p.get("text", "") for p in (cand.get("content", {}).get("parts") or []) if p.get("text")]
-            raw_text = "\n".join(text_chunks)
+            raw_text, or_model = openrouter_chat_completion(
+                api_key=resolved_key,
+                prompt=prompt_text,
+                image_data_uri=hero_data_uri,
+                json_mode=True,
+                timeout=45,
+            )
             obj = _parse_json_safely(raw_text)
             if obj and (obj.get("hero") or obj.get("keywords")):
                 parsed = obj
-                used_label = f"GEMINI_LIVE ({model}{'+search' if use_search else ''})"
-                # Extract grounding web sources if available
-                grounding = cand.get("groundingMetadata", {}) or {}
-                for ch in grounding.get("groundingChunks") or []:
-                    web = ch.get("web") or {}
-                    if web.get("uri"):
-                        sources.append({"title": web.get("title") or web["uri"], "url": web["uri"]})
-                break
+                used_label = f"OPENROUTER_LIVE ({or_model})"
         except Exception as e:
-            print(f"8-section Gemini attempt {model} skipped: {e}")
+            print(f"8-section OpenRouter attempt skipped: {e}")
+    else:
+        attempts = [
+            ("gemini-3.5-flash-lite", True, False),
+            ("gemini-3.6-flash", True, False),
+            ("gemini-4-hydrogen", True, False),
+            ("gemini-3.5-flash-lite", False, True),
+            ("gemini-3.6-flash", False, True),
+            ("gemini-4-hydrogen", False, True),
+        ]
+
+        for model, use_search, force_json in attempts:
+            try:
+                body: dict[str, Any] = {
+                    "contents": [{"parts": parts}],
+                    "generationConfig": {
+                        "thinkingConfig": {"thinkingLevel": "low" if model == "gemini-4-hydrogen" else "minimal"}
+                    },
+                }
+                if force_json and not use_search:
+                    body["generationConfig"]["responseMimeType"] = "application/json"
+                if use_search:
+                    body["tools"] = [{"googleSearch": {}}]
+
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(resolved_key)}"
+                resp = _http_post_json(url, body, timeout=30)
+
+                cand = (resp.get("candidates") or [{}])[0]
+                text_chunks = [p.get("text", "") for p in (cand.get("content", {}).get("parts") or []) if p.get("text")]
+                raw_text = "\n".join(text_chunks)
+                obj = _parse_json_safely(raw_text)
+                if obj and (obj.get("hero") or obj.get("keywords")):
+                    parsed = obj
+                    used_label = f"GEMINI_LIVE ({model}{'+search' if use_search else ''})"
+                    # Extract grounding web sources if available
+                    grounding = cand.get("groundingMetadata", {}) or {}
+                    for ch in grounding.get("groundingChunks") or []:
+                        web = ch.get("web") or {}
+                        if web.get("uri"):
+                            sources.append({"title": web.get("title") or web["uri"], "url": web["uri"]})
+                    break
+            except Exception as e:
+                print(f"8-section Gemini attempt {model} skipped: {e}")
 
     if not parsed:
         return fallback, "SMART_8STEP_FALLBACK"
@@ -1273,16 +1293,20 @@ def generate_section_photo_with_gemini(
     aspect_ratio: str = "4:3",
     api_key: str | None = None,
 ) -> dict[str, Any]:
-    """Port of Ruah's callGeminiPhotoGen: multi-model real photo generation fitted to 860px spec."""
-    settings = get_settings()
-    resolved_key = (api_key if api_key is not None else settings.gemini_api_key).strip()
+    """Multi-provider real photo generation (OpenRouter or direct Gemini API) fitted to 860px spec."""
+    from app.adapters.openrouter import openrouter_generate_image, resolve_ai_provider_and_key
+
+    provider, resolved_key = resolve_ai_provider_and_key(api_key)
     if not resolved_key:
-        raise ValueError("Gemini API 키가 설정되어 있지 않습니다. API 키를 입력하거나 .env를 확인해 주세요.")
+        raise ValueError(
+            "AI API 키가 설정되어 있지 않습니다. 상단 [AI 키 설정]에 OpenRouter 키(sk-or-v1-...) 또는 Gemini 키를 입력하거나 .env를 확인해 주세요."
+        )
 
     clean_name = re.sub(r"\[[^\]]*\]", "", product.product_name or "").strip() or "프리미엄 상품"
     hero_url = (product.image_urls or [""])[0]
     ref_dl = _download_image_bytes(hero_url)
     ref_b64 = (base64.b64encode(ref_dl[0]).decode("ascii"), ref_dl[1]) if ref_dl else None
+    ref_data_uri = f"data:{ref_b64[1]};base64,{ref_b64[0]}" if ref_b64 else None
 
     full_prompt = "\n".join(
         [
@@ -1298,86 +1322,96 @@ def generate_section_photo_with_gemini(
         ]
     )
 
-    def _try_generate_content(model: str, include_img_cfg: bool) -> tuple[bytes, str]:
-        parts: list[dict[str, Any]] = [{"text": full_prompt}]
-        if ref_b64:
-            parts.append({"inlineData": {"mimeType": ref_b64[1], "data": ref_b64[0]}})
-        gen_cfg: dict[str, Any] = {"responseModalities": ["TEXT", "IMAGE"]}
-        if include_img_cfg:
-            gen_cfg["imageConfig"] = {"aspectRatio": aspect_ratio}
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(resolved_key)}"
-        resp = _http_post_json(url, {"contents": [{"parts": parts}], "generationConfig": gen_cfg}, timeout=60)
-        img = _extract_image_from_gemini_json(resp)
-        if not img:
-            raise ValueError("응답에 이미지 파트 없음")
-        return img
-
-    def _try_interactions_nano() -> tuple[bytes, str]:
-        inp: list[dict[str, Any]] = [{"type": "text", "text": full_prompt}]
-        if ref_b64:
-            inp.append({"type": "image", "data": ref_b64[0], "mime_type": ref_b64[1]})
-        url = f"https://generativelanguage.googleapis.com/v1beta/interactions?key={urllib.parse.quote(resolved_key)}"
-        resp = _http_post_json(
-            url,
-            {
-                "model": "gemini-nano-banana-2.1",
-                "input": inp,
-                "response_format": {
-                    "type": "image",
-                    "mime_type": "image/jpeg",
-                    "aspect_ratio": aspect_ratio,
-                    "image_size": "1K",
-                },
-            },
-            headers={"Api-Revision": "2026-05-20"},
-            timeout=60,
-        )
-        img = _extract_image_from_gemini_json(resp)
-        if not img:
-            raise ValueError("응답에 이미지 파트 없음")
-        return img
-
-    def _try_imagen4() -> tuple[bytes, str]:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key={urllib.parse.quote(resolved_key)}"
-        ar = aspect_ratio if aspect_ratio in ("1:1", "3:4", "4:3", "9:16", "16:9") else "4:3"
-        resp = _http_post_json(
-            url,
-            {"instances": [{"prompt": full_prompt}], "parameters": {"sampleCount": 1, "aspectRatio": ar}},
-            timeout=60,
-        )
-        img = _extract_image_from_gemini_json(resp)
-        if not img:
-            raise ValueError("응답에 이미지 파트 없음")
-        return img
-
-    attempts = [
-        ("gemini-nano-banana-2.1", lambda: _try_generate_content("gemini-nano-banana-2.1", True)),
-        ("gemini-3.1-flash-image", lambda: _try_generate_content("gemini-3.1-flash-image", True)),
-        ("gemini-2.5-flash-image", lambda: _try_generate_content("gemini-2.5-flash-image", False)),
-        ("gemini-3.1-flash-image-preview", lambda: _try_generate_content("gemini-3.1-flash-image-preview", True)),
-        ("interactions/gemini-nano-banana-2.1", _try_interactions_nano),
-        ("imagen-4.0-generate-001", _try_imagen4),
-    ]
-
-    errors: list[str] = []
     raw_img_bytes: bytes | None = None
     used_model = ""
-    for label, fn in attempts:
-        try:
-            raw_img_bytes, _ = fn()
-            used_model = label
-            break
-        except Exception as e:
-            errors.append(f"[{label}] {str(e)[:120]}")
 
-    if not raw_img_bytes:
-        joined = " / ".join(errors)
-        if "402" in joined or "prepayment credits are depleted" in joined.lower():
-            raise RuntimeError(
-                "Google AI Studio 선불 크레딧 잔액이 소진되었습니다(HTTP 402). "
-                "https://aistudio.google.com/projects 에서 크레딧을 충전하거나 상단 [Gemini 키 설정]에 다른 키를 입력해 주세요."
+    if provider == "openrouter":
+        raw_img_bytes, _mime, used_model = openrouter_generate_image(
+            api_key=resolved_key,
+            prompt=full_prompt,
+            aspect_ratio=aspect_ratio,
+            ref_image_data_uri=ref_data_uri,
+            timeout=65,
+        )
+    else:
+        def _try_generate_content(model: str, include_img_cfg: bool) -> tuple[bytes, str]:
+            parts: list[dict[str, Any]] = [{"text": full_prompt}]
+            if ref_b64:
+                parts.append({"inlineData": {"mimeType": ref_b64[1], "data": ref_b64[0]}})
+            gen_cfg: dict[str, Any] = {"responseModalities": ["TEXT", "IMAGE"]}
+            if include_img_cfg:
+                gen_cfg["imageConfig"] = {"aspectRatio": aspect_ratio}
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(resolved_key)}"
+            resp = _http_post_json(url, {"contents": [{"parts": parts}], "generationConfig": gen_cfg}, timeout=60)
+            img = _extract_image_from_gemini_json(resp)
+            if not img:
+                raise ValueError("응답에 이미지 파트 없음")
+            return img
+
+        def _try_interactions_nano() -> tuple[bytes, str]:
+            inp: list[dict[str, Any]] = [{"type": "text", "text": full_prompt}]
+            if ref_b64:
+                inp.append({"type": "image", "data": ref_b64[0], "mime_type": ref_b64[1]})
+            url = f"https://generativelanguage.googleapis.com/v1beta/interactions?key={urllib.parse.quote(resolved_key)}"
+            resp = _http_post_json(
+                url,
+                {
+                    "model": "gemini-nano-banana-2.1",
+                    "input": inp,
+                    "response_format": {
+                        "type": "image",
+                        "mime_type": "image/jpeg",
+                        "aspect_ratio": aspect_ratio,
+                        "image_size": "1K",
+                    },
+                },
+                headers={"Api-Revision": "2026-05-20"},
+                timeout=60,
             )
-        raise RuntimeError(f"실사 이미지 생성 실패 — {' / '.join(errors[:3])}")
+            img = _extract_image_from_gemini_json(resp)
+            if not img:
+                raise ValueError("응답에 이미지 파트 없음")
+            return img
+
+        def _try_imagen4() -> tuple[bytes, str]:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key={urllib.parse.quote(resolved_key)}"
+            ar = aspect_ratio if aspect_ratio in ("1:1", "3:4", "4:3", "9:16", "16:9") else "4:3"
+            resp = _http_post_json(
+                url,
+                {"instances": [{"prompt": full_prompt}], "parameters": {"sampleCount": 1, "aspectRatio": ar}},
+                timeout=60,
+            )
+            img = _extract_image_from_gemini_json(resp)
+            if not img:
+                raise ValueError("응답에 이미지 파트 없음")
+            return img
+
+        attempts = [
+            ("gemini-nano-banana-2.1", lambda: _try_generate_content("gemini-nano-banana-2.1", True)),
+            ("gemini-3.1-flash-image", lambda: _try_generate_content("gemini-3.1-flash-image", True)),
+            ("gemini-2.5-flash-image", lambda: _try_generate_content("gemini-2.5-flash-image", False)),
+            ("gemini-3.1-flash-image-preview", lambda: _try_generate_content("gemini-3.1-flash-image-preview", True)),
+            ("interactions/gemini-nano-banana-2.1", _try_interactions_nano),
+            ("imagen-4.0-generate-001", _try_imagen4),
+        ]
+
+        errors: list[str] = []
+        for label, fn in attempts:
+            try:
+                raw_img_bytes, _ = fn()
+                used_model = label
+                break
+            except Exception as e:
+                errors.append(f"[{label}] {str(e)[:120]}")
+
+        if not raw_img_bytes:
+            joined = " / ".join(errors)
+            if "402" in joined or "prepayment credits are depleted" in joined.lower():
+                raise RuntimeError(
+                    "Google AI Studio 선불 크레딧 잔액이 소진되었습니다(HTTP 402). "
+                    "상단 [AI 키 설정]에 OpenRouter 키(sk-or-v1-...)를 입력하거나 .env에 OPENROUTER_API_KEY를 설정해 주세요."
+                )
+            raise RuntimeError(f"실사 이미지 생성 실패 — {' / '.join(errors[:3])}")
 
     # Center-crop fit to exact 860px detail-page spec
     spec = ASPECT_SPECS.get(aspect_ratio, ASPECT_SPECS["4:3"])
@@ -1442,9 +1476,10 @@ def auto_populate_section_images(
     if not missing_keys:
         return builder_state
 
-    # 2. Try live Gemini AI photo generation first (stops immediately if credits depleted / 402 / 429)
-    settings = get_settings()
-    resolved_key = (api_key if api_key is not None else settings.gemini_api_key).strip()
+    # 2. Try live AI photo generation first (OpenRouter or Gemini; stops on 401/402/403/429)
+    from app.adapters.openrouter import resolve_ai_provider_and_key
+
+    _provider, resolved_key = resolve_ai_provider_and_key(api_key)
     if resolved_key:
         still_missing: list[str] = []
         abort_ai = False

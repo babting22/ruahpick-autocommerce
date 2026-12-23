@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -244,20 +245,19 @@ def generate_copy_with_gemini(
     model_name: str | None = None,
     supplier_raw_text: str | None = None,
 ) -> tuple[GeneratedContentPayload, str]:
-    """Generate structured copy via Google Gemini Interactions API (google-genai >= 3.5.0).
+    """Generate structured copy via OpenRouter or Google Gemini API.
 
-    Returns (payload, engine_mode) where engine_mode is 'GEMINI_LIVE' or 'OFFLINE_FALLBACK'.
+    Returns (payload, engine_mode) where engine_mode is 'OPENROUTER_LIVE', 'GEMINI_LIVE', or 'OFFLINE_FALLBACK'.
     """
+    from app.adapters.openrouter import openrouter_chat_completion, resolve_ai_provider_and_key
+
     settings = get_settings()
-    resolved_key = (api_key if api_key is not None else settings.gemini_api_key).strip()
+    provider, resolved_key = resolve_ai_provider_and_key(api_key)
     resolved_model = (model_name or settings.gemini_model or "gemini-4-hydrogen").strip()
 
     if not resolved_key:
         return _build_fallback_payload(product), "OFFLINE_FALLBACK"
 
-    from google import genai
-
-    client = genai.Client(api_key=resolved_key)
     bundle_discount = max(0, (product.hook_option_price * 2) - product.main_option_price)
 
     supplier_context = ""
@@ -283,6 +283,31 @@ def generate_copy_with_gemini(
         f"- 상세 스펙: {json.dumps(sanitize_customer_specs(product.specs), ensure_ascii=False)}\n"
         f"{supplier_context}"
     )
+
+    if provider == "openrouter":
+        try:
+            schema_hint = json.dumps(GeneratedContentPayload.model_json_schema(), ensure_ascii=False)
+            or_prompt = f"{prompt}\n\n반드시 아래 JSON 스키마를 정확히 따르는 순수 JSON 객체만 출력하세요:\n{schema_hint}"
+            raw_text, _used_model = openrouter_chat_completion(
+                api_key=resolved_key,
+                prompt=or_prompt,
+                json_mode=True,
+                timeout=45,
+            )
+            cleaned_json = re.sub(r"```json\s*|```\s*", "", raw_text, flags=re.IGNORECASE).strip()
+            start = cleaned_json.find("{")
+            end = cleaned_json.rfind("}")
+            if start >= 0 and end > start:
+                cleaned_json = cleaned_json[start : end + 1]
+            payload = GeneratedContentPayload.model_validate_json(cleaned_json)
+            return payload, "OPENROUTER_LIVE"
+        except Exception as e:
+            print(f"OpenRouter copy invocation fallback triggered: {e}")
+            return _build_fallback_payload(product), "OFFLINE_FALLBACK"
+
+    from google import genai
+
+    client = genai.Client(api_key=resolved_key)
 
     try:
         interaction = client.interactions.create(
