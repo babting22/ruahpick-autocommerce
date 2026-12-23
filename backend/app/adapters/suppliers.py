@@ -95,18 +95,25 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
         if not self.api_key:
             return []
 
-        search_keywords = [k.strip() for k in (keywords or []) if k and k.strip()][:4]
+        search_keywords = [k.strip() for k in (keywords or []) if k and k.strip()][:18]
         if not search_keywords:
-            search_keywords = ["무선 미니 가습기"]
+            search_keywords = ["빨래건조대", "멀티탭", "텀블러"]
 
+        from concurrent.futures import ThreadPoolExecutor, as_completed
         from app.adapters.markets import _extract_core_search_query, query_market_price_intel
+        import threading
         import time
 
-        candidates: list[SupplierCandidate] = []
+        is_wide_scan = len(search_keywords) >= 6
+        max_checked_per_kw = 6 if is_wide_scan else 14
+        blue_ocean_limit = 2 if is_wide_scan else 4
+
+        seen_lock = threading.Lock()
         seen_item_nos: set[str] = set()
         price_cache: dict[str, dict[str, Any]] = {}
 
-        for kw in search_keywords:
+        def _fetch_one_keyword(kw: str) -> list[SupplierCandidate]:
+            kw_candidates: list[SupplierCandidate] = []
             encoded_kw = urllib.parse.quote(kw)
             # so=da (최신등록순 Date Added) + sz=25: 오늘/최근 신규 등록된 국내 니치 상품 우선 탐색
             url = (
@@ -140,11 +147,12 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
                             continue
 
                         item_no = str(it.get("no", ""))
-                        if not item_no or item_no in seen_item_nos:
+                        if not item_no:
                             continue
                         raw_price = int(it.get("price", 0))
                         deli_fee = int(deli_info.get("fee", 0))
-                        if raw_price <= 0:
+                        # Pre-skip ultra-cheap <4,000원 items with paid shipping (guaranteed reject)
+                        if raw_price <= 0 or (raw_price < 4000 and deli_fee >= 2500):
                             continue
                         raw_collected.append(
                             {
@@ -160,10 +168,10 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
                     batch_costs = sorted(entry["total_cost"] for entry in raw_collected)
                     batch_median = batch_costs[len(batch_costs) // 2] if batch_costs else 0
                     blue_ocean_found_for_kw = 0
+                    checked_count = 0
 
                     for entry in raw_collected:
-                        # Stop early once we have plenty of verified blue-ocean picks for this keyword
-                        if blue_ocean_found_for_kw >= 4:
+                        if blue_ocean_found_for_kw >= blue_ocean_limit or checked_count >= max_checked_per_kw:
                             break
 
                         it = entry["item"]
@@ -173,17 +181,26 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
                         deli_fee = entry["deli_fee"]
                         total_cost = entry["total_cost"]
 
+                        with seen_lock:
+                            if item_no in seen_item_nos:
+                                continue
+                            seen_item_nos.add(item_no)
+
                         # 1. Batch outlier rip-off drop
                         if len(batch_costs) >= 4 and batch_median > 0 and total_cost > batch_median * 1.5:
                             continue
 
-                        # 2. Per-product live Korean retail market lookup (Enuri Multi-Mall + optional Coupang Partners)
+                        checked_count += 1
+                        # 2. Per-product live Korean retail market lookup (Enuri + LotteON + 11st)
                         cache_key = _extract_core_search_query(title, max_tokens=4) or title[:20]
-                        if cache_key not in price_cache:
-                            if price_cache:
-                                time.sleep(0.25)  # Polite pacing to prevent rate-limiting
-                            price_cache[cache_key] = query_market_price_intel(title)
-                        intel = price_cache[cache_key]
+                        with seen_lock:
+                            cached_intel = price_cache.get(cache_key)
+                        if cached_intel is None:
+                            time.sleep(0.15)
+                            cached_intel = query_market_price_intel(title)
+                            with seen_lock:
+                                price_cache[cache_key] = cached_intel
+                        intel = cached_intel
                         benchmark_price = intel.get("benchmark_price")
                         seller_count = intel.get("seller_count")
 
@@ -192,7 +209,7 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
                             continue
 
                         if seller_count is not None and seller_count < 10:
-                            # Extra verification via getItemView: block hidden overseas shipping (detail.oversea == 'true')
+                            # Extra verification via getItemView: block hidden overseas shipping
                             try:
                                 view_url = (
                                     f"https://domeggook.com/ssl/api/?ver=4.0&mode=getItemView"
@@ -211,7 +228,6 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
                                 pass
                             blue_ocean_found_for_kw += 1
 
-                        seen_item_nos.add(item_no)
                         thumb = it.get("thumb", "")
                         if thumb.startswith("//"):
                             thumb = "https:" + thumb
@@ -231,7 +247,7 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
                         if benchmark_price is not None:
                             specs_meta["시중기준가"] = benchmark_price
 
-                        candidates.append(
+                        kw_candidates.append(
                             SupplierCandidate(
                                 supplier_name="도매매",
                                 supplier_product_code=f"DOME-{item_no}",
@@ -250,6 +266,17 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
                         )
             except Exception as e:
                 print(f"DomemaeLiveAdapter fetch error ({kw}): {e}")
+            return kw_candidates
+
+        candidates: list[SupplierCandidate] = []
+        workers = min(4, max(1, len(search_keywords)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(_fetch_one_keyword, kw) for kw in search_keywords]
+            for fut in as_completed(futs):
+                try:
+                    candidates.extend(fut.result())
+                except Exception as e:
+                    print(f"DomemaeLiveAdapter worker error: {e}")
 
         return candidates
 
@@ -430,6 +457,8 @@ class OwnerclanLiveAdapter(BaseSupplierAdapter):
         return "KC-SUPPLY-CERTIFIED"
 
     def fetch_trending_candidates(self, keywords: list[str]) -> list[SupplierCandidate]:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        import threading
         import time
 
         if not self.is_configured():
@@ -437,17 +466,30 @@ class OwnerclanLiveAdapter(BaseSupplierAdapter):
 
         from app.adapters.markets import query_market_price_intel
 
-        candidates: list[SupplierCandidate] = []
+        search_keywords = [k.strip() for k in (keywords or []) if k and k.strip()][:12]
+        if not search_keywords:
+            return []
+
+        # Pre-warm JWT once before spawning parallel worker threads
+        try:
+            self._get_jwt_token()
+        except Exception as e:
+            print(f"OwnerclanLiveAdapter auth error: {e}")
+            return []
+
+        first_limit = 4 if len(search_keywords) >= 5 else 6
+        seen_lock = threading.Lock()
         seen_keys: set[str] = set()
 
-        for kw in keywords[:3]:
+        def _fetch_one_kw(kw: str) -> list[SupplierCandidate]:
             safe_kw = kw.replace("\\", "").replace('"', "").strip()
             if not safe_kw:
-                continue
+                return []
+            kw_results: list[SupplierCandidate] = []
             gql_query = f"""
             {{
               allItems(
-                first: 6
+                first: {first_limit}
                 search: "{safe_kw}"
                 status: available
                 openmarketSellable: true
@@ -480,15 +522,18 @@ class OwnerclanLiveAdapter(BaseSupplierAdapter):
             }}
             """
             try:
-                resp = self._gql(gql_query, timeout=40)
+                resp = self._gql(gql_query, timeout=35)
                 edges = ((resp.get("data") or {}).get("allItems") or {}).get("edges") or []
                 for edge in edges:
                     node = (edge or {}).get("node") or {}
                     item_key = str(node.get("key") or "").strip()
                     title = str(node.get("name") or "").strip()
-                    if not item_key or not title or item_key in seen_keys:
+                    if not item_key or not title:
                         continue
-                    seen_keys.add(item_key)
+                    with seen_lock:
+                        if item_key in seen_keys:
+                            continue
+                        seen_keys.add(item_key)
 
                     supply_price = int(node.get("price") or 0)
                     if supply_price <= 0:
@@ -502,6 +547,8 @@ class OwnerclanLiveAdapter(BaseSupplierAdapter):
                         or ship_fee >= 8000
                         or any(tag in title for tag in ("해외직구", "해외배송", "구매대행", "직배송"))
                     )
+                    if is_oversea_item:
+                        continue
 
                     # Compute realistic available stock across options
                     opts = node.get("options") or []
@@ -534,7 +581,7 @@ class OwnerclanLiveAdapter(BaseSupplierAdapter):
                         "원산지": str(node.get("origin") or "상세페이지 표기"),
                         "가격정책": str(node.get("pricePolicy") or "free"),
                         "출고소요일": f"{ship_days}일",
-                        "시장검증출처": intel.get("source"),
+                        "시장검증출처": intel.get("source") or "UNAVAILABLE",
                         "시장조회키워드": intel.get("query"),
                     }
                     if meta.get("smartstoreCategoryCode"):
@@ -544,7 +591,7 @@ class OwnerclanLiveAdapter(BaseSupplierAdapter):
                     if intel.get("benchmark_price") is not None:
                         specs["시중기준가"] = intel["benchmark_price"]
 
-                    candidates.append(
+                    kw_results.append(
                         SupplierCandidate(
                             supplier_name="오너클랜",
                             supplier_product_code=f"OWN-{item_key}",
@@ -564,6 +611,17 @@ class OwnerclanLiveAdapter(BaseSupplierAdapter):
                     )
             except Exception as e:
                 print(f"OwnerclanLiveAdapter fetch error ({kw}): {e}")
+            return kw_results
+
+        candidates: list[SupplierCandidate] = []
+        workers = min(4, max(1, len(search_keywords)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(_fetch_one_kw, kw) for kw in search_keywords]
+            for fut in as_completed(futs):
+                try:
+                    candidates.extend(fut.result())
+                except Exception as e:
+                    print(f"OwnerclanLiveAdapter worker error: {e}")
 
         return candidates
 
@@ -679,12 +737,19 @@ class MultiSupplierAdapter(BaseSupplierAdapter):
         self.adapters = adapters
 
     def fetch_trending_candidates(self, keywords: list[str]) -> list[SupplierCandidate]:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
         combined: list[SupplierCandidate] = []
-        for ad in self.adapters:
-            try:
-                combined.extend(ad.fetch_trending_candidates(keywords))
-            except Exception as e:
-                print(f"MultiSupplierAdapter error ({type(ad).__name__}): {e}")
+        if not self.adapters:
+            return combined
+        with ThreadPoolExecutor(max_workers=len(self.adapters)) as pool:
+            futs = {pool.submit(ad.fetch_trending_candidates, keywords): ad for ad in self.adapters}
+            for fut in as_completed(futs):
+                ad = futs[fut]
+                try:
+                    combined.extend(fut.result())
+                except Exception as e:
+                    print(f"MultiSupplierAdapter error ({type(ad).__name__}): {e}")
         return combined
 
     def _pick(self, supplier_product_code: str) -> BaseSupplierAdapter | None:
@@ -713,6 +778,23 @@ class MultiSupplierAdapter(BaseSupplierAdapter):
     def fetch_tracking_number(self, supplier_order_id: str) -> str | None:
         ad = self.adapters[0] if self.adapters else None
         return ad.fetch_tracking_number(supplier_order_id) if ad else None
+
+    def submit_defect_reship_request(
+        self,
+        supplier_product_code: str,
+        supplier_order_id: str,
+        reason: str,
+        proof_images: list[str] | None = None,
+    ) -> dict[str, Any]:
+        ad = self._pick(supplier_product_code)
+        if ad is None:
+            return {"status": "REJECTED", "reason": "no_supplier_adapter"}
+        return ad.submit_defect_reship_request(
+            supplier_product_code=supplier_product_code,
+            supplier_order_id=supplier_order_id,
+            reason=reason,
+            proof_images=proof_images,
+        )
 
 
 class MockSupplierAdapter(BaseSupplierAdapter):

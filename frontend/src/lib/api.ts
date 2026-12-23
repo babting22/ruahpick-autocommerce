@@ -203,6 +203,9 @@ export interface SourcingScheduleStatus {
   last_trigger_type: string | null;
   searched_keywords: string[];
   recommended_keywords: string[];
+  keyword_source?: string;
+  keyword_categories?: Record<string, string[]>;
+  datalab_date_range?: string | null;
   approved_keywords: string[];
   last_summary: {
     total_scanned: number;

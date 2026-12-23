@@ -123,9 +123,10 @@ def evaluate_candidate(
     # Rule 0.5: 블루오션 경쟁도 검증 (실제 시중 판매처 10곳 미만 — 가짜 해시 금지)
     is_live_wholesale = str(candidate.supplier_product_code or "").startswith(("DOME-", "OWN-"))
     seller_count = candidate.market_seller_count
+    already_checked = bool((candidate.specs or {}).get("시장검증출처"))
     live_intel: dict | None = None
 
-    if is_live_wholesale and (seller_count is None or candidate.market_benchmark_price is None):
+    if is_live_wholesale and not already_checked and (seller_count is None or candidate.market_benchmark_price is None):
         real_model = str(candidate.specs.get("모델명") or "")
         live_intel = query_market_price_intel(candidate.raw_name, model_code=real_model)
         if seller_count is None:
@@ -272,22 +273,31 @@ SOURCING_CRITERIA_LABELS: list[str] = [
     "KC 안전인증 · 상표권 블랙리스트 검증",
 ]
 
-# Season-aware, high-margin niche keyword pools aligned with dropshipping criteria
-# (Avoids ultra-low-price 2~3k KRW red-ocean trinkets where 3,000원 shipping kills margin)
+# Fallback season-aware keyword pools (used when Naver DataLab is unreachable or to top up wide scans)
 SEASONAL_NICHE_KEYWORD_POOLS: dict[str, list[str]] = {
     "winter": [
+        "빨래건조대",
+        "멀티탭",
+        "텀블러",
+        "다이어리",
+        "보온도시락",
+        "난방텐트",
+        "독서대",
+        "식기건조대",
+        "스노우체인",
         "무선 미니 가습기",
-        "탄소 온열 발난로",
         "충전식 센서 무드등",
         "규조토 소프트 발매트",
-        "진공 이중 텀블러",
-        "데스크 풋워머",
-        "USB 온열 방석",
         "미니 온풍기",
-        "전동 스핀 청소기",
-        "실리콘 틈새 수납함",
+        "핫팩",
+        "발열조끼",
     ],
     "spring": [
+        "빨래건조대",
+        "멀티탭",
+        "텀블러",
+        "식기건조대",
+        "독서대",
         "차량용 공기청정기",
         "충전식 무선 청소기",
         "규조토 소프트 발매트",
@@ -295,29 +305,47 @@ SEASONAL_NICHE_KEYWORD_POOLS: dict[str, list[str]] = {
         "접이식 캠핑 테이블",
         "실리콘 주방 정리함",
         "자석 현관 수납함",
-        "진공 이중 텀블러",
+        "행거",
+        "충전식 센서 무드등",
+        "무선 미니 가습기",
     ],
     "summer": [
+        "빨래건조대",
+        "멀티탭",
+        "텀블러",
+        "식기건조대",
         "탁상용 무선 선풍기",
         "냉감 쿨링 방석",
         "미니 제습기",
-        "진공 보냉 텀블러",
         "모기퇴치 LED 램프",
         "차량용 햇빛가리개",
         "접이식 보냉백",
         "실리콘 주방 정리함",
+        "규조토 소프트 발매트",
+        "행거",
+        "충전식 센서 무드등",
+        "독서대",
     ],
     "autumn": [
+        "빨래건조대",
+        "멀티탭",
+        "텀블러",
+        "보온도시락",
+        "독서대",
+        "식기건조대",
         "무선 미니 가습기",
         "충전식 센서 무드등",
         "캠핑 폴딩박스",
-        "진공 이중 텀블러",
         "전동 스핀 청소기",
         "규조토 소프트 발매트",
         "미니 전기포트",
         "접이식 빨래바구니",
+        "행거",
+        "다이어리",
     ],
 }
+
+DEFAULT_AUTO_KEYWORD_COUNT = 18
 
 
 def get_kst_now() -> datetime:
@@ -329,12 +357,7 @@ def get_next_kst_midnight(now_kst: datetime | None = None) -> datetime:
     return (cur + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def select_criteria_matching_keywords(
-    now_kst: datetime | None = None,
-    count: int = 3,
-) -> list[str]:
-    """Automatically select daily high-margin, blue-ocean niche keywords for current KST date/season."""
-    cur = now_kst or get_kst_now()
+def _select_seasonal_fallback_keywords(cur: datetime, count: int) -> list[str]:
     month = cur.month
     if month in (11, 12, 1, 2):
         pool = SEASONAL_NICHE_KEYWORD_POOLS["winter"]
@@ -354,9 +377,67 @@ def select_criteria_matching_keywords(
     return selected
 
 
+def select_criteria_matching_keywords_with_meta(
+    now_kst: datetime | None = None,
+    count: int = DEFAULT_AUTO_KEYWORD_COUNT,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Select wide trending keywords from live Naver DataLab Shopping Insight (+ seasonal top-up)."""
+    from app.adapters.trends import fetch_naver_datalab_trending_keywords
+
+    cur = now_kst or get_kst_now()
+    live = fetch_naver_datalab_trending_keywords(
+        now_kst=cur,
+        max_keywords=count,
+        force_refresh=force_refresh,
+    )
+    fallback = _select_seasonal_fallback_keywords(cur, count)
+
+    if live.get("ok") and live.get("keywords"):
+        merged = list(live["keywords"])
+        seen = {re.sub(r"\s+", "", k).upper() for k in merged}
+        for kw in fallback:
+            if len(merged) >= count:
+                break
+            nk = re.sub(r"\s+", "", kw).upper()
+            if nk not in seen:
+                seen.add(nk)
+                merged.append(kw)
+        return {
+            "keywords": merged[:count],
+            "source": "NAVER_DATALAB_LIVE",
+            "date_range": live.get("date_range"),
+            "by_category": live.get("by_category") or {},
+            "excluded_samples": live.get("excluded_samples") or [],
+        }
+
+    return {
+        "keywords": fallback[:count],
+        "source": "FALLBACK_SEASONAL",
+        "date_range": None,
+        "by_category": {"계절추천": fallback[:count]},
+        "excluded_samples": [],
+    }
+
+
+def select_criteria_matching_keywords(
+    now_kst: datetime | None = None,
+    count: int = DEFAULT_AUTO_KEYWORD_COUNT,
+    force_refresh: bool = False,
+) -> list[str]:
+    """Automatically select daily trending keywords from Naver DataLab Shopping Insight (with fallback)."""
+    meta = select_criteria_matching_keywords_with_meta(
+        now_kst=now_kst,
+        count=count,
+        force_refresh=force_refresh,
+    )
+    return list(meta["keywords"])
+
+
 def load_sourcing_schedule_state() -> dict[str, Any]:
     """Load last automated midnight sourcing run metadata from disk."""
-    default_keywords = select_criteria_matching_keywords()
+    kw_meta = select_criteria_matching_keywords_with_meta()
+    default_keywords = kw_meta["keywords"]
     next_midnight = get_next_kst_midnight()
     base: dict[str, Any] = {
         "schedule_active": True,
@@ -368,6 +449,9 @@ def load_sourcing_schedule_state() -> dict[str, Any]:
         "last_trigger_type": None,
         "searched_keywords": default_keywords,
         "recommended_keywords": default_keywords,
+        "keyword_source": kw_meta["source"],
+        "keyword_categories": kw_meta["by_category"],
+        "datalab_date_range": kw_meta["date_range"],
         "approved_keywords": [],
         "last_summary": None,
         "criteria": SOURCING_CRITERIA_LABELS,
@@ -381,6 +465,9 @@ def load_sourcing_schedule_state() -> dict[str, Any]:
             pass
     base["catchup_guard_active"] = True
     base["recommended_keywords"] = default_keywords
+    base["keyword_source"] = kw_meta["source"]
+    base["keyword_categories"] = kw_meta["by_category"]
+    base["datalab_date_range"] = kw_meta["date_range"]
     base["next_run_kst"] = next_midnight.strftime("%Y-%m-%d %H:%M:%S KST")
     base["criteria"] = SOURCING_CRITERIA_LABELS
     return base
@@ -418,6 +505,7 @@ def save_sourcing_schedule_state(
     )
     last_auto_date = today_str if is_auto_cycle else prev_state.get("last_auto_cycle_date_kst")
 
+    kw_meta = select_criteria_matching_keywords_with_meta(now_kst)
     payload: dict[str, Any] = {
         "schedule_active": True,
         "catchup_guard_active": True,
@@ -427,7 +515,10 @@ def save_sourcing_schedule_state(
         "next_run_kst": next_midnight.strftime("%Y-%m-%d %H:%M:%S KST"),
         "last_trigger_type": trigger_type,
         "searched_keywords": searched_keywords,
-        "recommended_keywords": select_criteria_matching_keywords(now_kst),
+        "recommended_keywords": kw_meta["keywords"],
+        "keyword_source": kw_meta["source"],
+        "keyword_categories": kw_meta["by_category"],
+        "datalab_date_range": kw_meta["date_range"],
         "approved_keywords": approved_keywords,
         "last_summary": {
             "total_scanned": int(summary.get("total_scanned", 0)),

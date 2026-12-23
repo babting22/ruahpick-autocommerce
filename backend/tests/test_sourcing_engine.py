@@ -356,3 +356,58 @@ class TestSourcingFailSafeRules:
         assert bottle_dec.passed is False
         assert any("초저가 단품" in r for r in bottle_dec.reject_reasons)
         assert any("시중 소매가 미확인" in r for r in bottle_dec.reject_reasons)
+
+    def test_datalab_keyword_suitability_filter_and_wide_selection(self, monkeypatch):
+        """네이버 데이터랩 인기키워드 중 상표권·대형가구·주문제작은 자동 제외하고 빨래건조대·멀티탭·다이어리 등은 통과."""
+        import app.adapters.trends as tr
+        from app.engines.sourcing_engine import select_criteria_matching_keywords_with_meta
+
+        # Good dropship items pass
+        for good in ("빨래건조대", "멀티탭", "다이어리", "보온도시락", "난방텐트", "독서대", "식기건조대", "텀블러"):
+            ok, reason = tr.is_dropship_friendly_keyword(good)
+            assert ok is True, f"{good} should pass but failed: {reason}"
+
+        # Branded / oversized / custom / footwear items blocked
+        for bad in ("스타벅스텀블러", "생활공작소", "안마의자", "노스페이스패딩", "어그부츠", "감사패", "졸업식꽃다발", "냉장고"):
+            ok, _reason = tr.is_dropship_friendly_keyword(bad)
+            assert ok is False, f"{bad} should be excluded"
+
+        # Mock DataLab category fetch to test multi-category aggregation + wide count
+        sample_by_cid = {
+            "50000008": ["텀블러", "멀티탭", "빨래건조대", "다이어리", "스타벅스텀블러", "안마의자", "보온도시락", "난방텐트", "독서대", "식기건조대"],
+            "50000004": ["행거", "침대", "옷장", "파티션", "극세사이불"],
+            "50000003": ["가습기", "냉장고", "온풍기", "무선청소기"],
+            "50000007": ["노스페이스패딩", "핫팩", "아이젠", "발열조끼"],
+            "50000001": ["어그부츠", "카드지갑", "목도리"],
+        }
+        tr._DATALAB_CACHE.clear()
+        monkeypatch.setattr(
+            tr,
+            "_fetch_single_category_ranks",
+            lambda cat_name, cid, s, e, count=20, timeout=8: {
+                "ok": True,
+                "category": cat_name,
+                "cid": cid,
+                "keywords": sample_by_cid.get(cid, []),
+            },
+        )
+
+        meta = select_criteria_matching_keywords_with_meta(count=15, force_refresh=True)
+        assert meta["source"] == "NAVER_DATALAB_LIVE"
+        assert len(meta["keywords"]) == 15
+        assert "빨래건조대" in meta["keywords"]
+        assert "멀티탭" in meta["keywords"]
+        assert "다이어리" in meta["keywords"]
+        assert "행거" in meta["keywords"]
+        assert "가습기" in meta["keywords"]
+        assert "스타벅스텀블러" not in meta["keywords"]
+        assert "안마의자" not in meta["keywords"]
+        assert "노스페이스패딩" not in meta["keywords"]
+        assert "어그부츠" not in meta["keywords"]
+
+        # Verify MultiSupplierAdapter implements full BaseSupplierAdapter ABC
+        from app.adapters.suppliers import MultiSupplierAdapter
+
+        multi = MultiSupplierAdapter([MockSupplierAdapter()])
+        reship = multi.submit_defect_reship_request("DM-2026-001", "PO-1", "파손")
+        assert reship.get("status") == "ACCEPTED"

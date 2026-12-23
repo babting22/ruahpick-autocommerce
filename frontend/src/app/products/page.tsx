@@ -37,9 +37,9 @@ export default function ProductsPage() {
       const status = await api.getSourcingScheduleStatus();
       setScheduleStatus(status);
       const displayKeywords =
-        status.searched_keywords?.length > 0
-          ? status.searched_keywords
-          : status.recommended_keywords || [];
+        status.recommended_keywords?.length > 0
+          ? status.recommended_keywords
+          : status.searched_keywords || [];
       if (displayKeywords.length > 0) {
         setKeyword(displayKeywords.join(", "));
       }
@@ -260,22 +260,63 @@ export default function ProductsPage() {
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-slate-400 font-semibold">조건 부합 자동 검색 키워드:</span>
-            {(scheduleStatus.searched_keywords?.length
-              ? scheduleStatus.searched_keywords
-              : scheduleStatus.recommended_keywords
-            ).map((kw) => (
-              <button
-                key={kw}
-                onClick={() => handleRunSourcing([kw], false)}
-                disabled={runningSourcing}
-                className="px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 font-semibold transition-colors"
-                title="클릭하여 이 키워드로 즉시 소싱 실행"
-              >
-                #{kw}
-              </button>
-            ))}
+          <div className="space-y-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-slate-300 font-semibold">
+                {scheduleStatus.keyword_source === "NAVER_DATALAB_LIVE"
+                  ? `네이버 데이터랩 실시간 인기키워드 (${
+                      scheduleStatus.recommended_keywords?.length || 0
+                    }개):`
+                  : "조건 부합 자동 검색 키워드:"}
+              </span>
+              {scheduleStatus.keyword_source === "NAVER_DATALAB_LIVE" && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                  NAVER DataLab LIVE
+                  {scheduleStatus.datalab_date_range ? ` · ${scheduleStatus.datalab_date_range}` : ""}
+                </span>
+              )}
+            </div>
+
+            {scheduleStatus.keyword_categories &&
+            Object.keys(scheduleStatus.keyword_categories).length > 0 ? (
+              <div className="space-y-1.5">
+                {Object.entries(scheduleStatus.keyword_categories).map(([cat, kws]) => (
+                  <div key={cat} className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md bg-white/10 text-slate-300 text-[11px] font-bold shrink-0">
+                      {cat}
+                    </span>
+                    {(kws || []).map((kw) => (
+                      <button
+                        key={`${cat}-${kw}`}
+                        onClick={() => handleRunSourcing([kw], false)}
+                        disabled={runningSourcing}
+                        className="px-2.5 py-0.5 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 font-semibold transition-colors"
+                        title="클릭하여 이 키워드로 즉시 소싱 실행"
+                      >
+                        #{kw}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(scheduleStatus.recommended_keywords?.length
+                  ? scheduleStatus.recommended_keywords
+                  : scheduleStatus.searched_keywords
+                ).map((kw) => (
+                  <button
+                    key={kw}
+                    onClick={() => handleRunSourcing([kw], false)}
+                    disabled={runningSourcing}
+                    className="px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 font-semibold transition-colors"
+                    title="클릭하여 이 키워드로 즉시 소싱 실행"
+                  >
+                    #{kw}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
