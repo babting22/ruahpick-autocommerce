@@ -84,7 +84,8 @@ def _load_image_bytes(url_or_path: str) -> bytes | None:
         m = re.match(r"^data:image/[a-zA-Z0-9.+-]+;base64,(.+)$", url_or_path, re.DOTALL)
         return base64.b64decode(m.group(1)) if m else None
     if url_or_path.startswith("/generated/") or url_or_path.startswith("/products/"):
-        local_path = WORKSPACE_ROOT / "frontend" / "public" / url_or_path.lstrip("/")
+        clean_rel = url_or_path.split("?", 1)[0].lstrip("/")
+        local_path = WORKSPACE_ROOT / "frontend" / "public" / clean_rel
         if local_path.exists():
             return local_path.read_bytes()
         return None
