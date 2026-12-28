@@ -212,20 +212,30 @@ def sanitize_customer_specs(specs: dict[str, Any] | None) -> dict[str, Any]:
     return cleaned
 
 
+def _has_real_kc_cert(kc_cert_number: str | None) -> bool:
+    """Return True ONLY if kc_cert_number is a genuine official Korean KC certificate code (never placeholders)."""
+    raw = str(kc_cert_number or "").strip()
+    if not raw or "SUPPLY-CERTIFIED" in raw.upper() or "TEST" in raw.upper():
+        return False
+    return bool(re.match(r"^[A-Z]{2}\d{4,9}-\d{3,6}[A-Z0-9]*$", raw))
+
+
 def _detect_product_domain(product_name: str, category: str) -> str:
     text = f"{product_name} {category}".lower()
     if re.search(r"향수공병|향수병|공병|롤러볼|디퓨져|디퓨저|아로마|향수", text):
         return "fragrance_beauty"
-    if re.search(r"줄조명|할로겐|전구|캔들|워머|무드등|센서등|야간등|램프|조명", text):
-        return "lighting_decor"
-    if re.search(r"담요|망토|블랭킷|무릎담요|쿠션|방석|이불|패브릭|홈웨어|수면|잠옷|실내화|양말|장갑|목도리", text):
-        return "homewear_fabric"
-    if re.search(r"가습기|충전|usb|전기|히터|매트|온열|선풍기|블루투스|이어폰|거치대|디지털|가전", text):
+    # Check real appliances / electronics BEFORE lighting so "USB 무드등 가습기" routes to electronics!
+    if re.search(r"가습기|히터|온풍기|선풍기|청소기|제습기|에어프라이어|멀티탭|보조배터리|충전기|블루투스|이어폰|라디오|발열|온열|전기", text):
         return "electronics"
-    if re.search(r"키링|인형|파우치|가방|에코백|지갑|액세서리|오르골|선물|데코|소품", text):
-        return "lifestyle_gift"
-    if re.search(r"욕실|발매트|주방|밀대|청소|걸레|수납|정리|배수구|텀블러|보온병|머그|변기|커버", text):
+    # Check wearable/fabric BEFORE lighting so "넥워머/풋워머" never collides with "캔들워머"!
+    if re.search(r"넥워머|바라클라바|목도리|방한|장갑|마스크|담요|망토|블랭킷|무릎담요|쿠션|방석|이불|패브릭|홈웨어|수면|잠옷|실내화|양말", text):
+        return "homewear_fabric"
+    if re.search(r"줄조명|할로겐|전구|캔들워머|무드등|센서등|야간등|램프|조명", text):
+        return "lighting_decor"
+    if re.search(r"건조대|옷걸이|행거|욕실|발매트|주방|밀대|청소|걸레|수납|정리|배수구|텀블러|보온병|도시락|머그|변기|커버|파티션", text):
         return "home_living"
+    if re.search(r"키링|인형|파우치|가방|에코백|백팩|지갑|액세서리|오르골|선물|데코|소품|다이어리|달력|독서대", text):
+        return "lifestyle_gift"
     if re.search(r"떡|국수|밀가루|계란|유정란|귤|과일|식품|간식|차|커피|음료|농산", text):
         return "food"
     return "general"
@@ -373,8 +383,8 @@ def build_smart_8section_state(
             "delivery": f"안전하게 완충 포장된 {clean_name} 언박싱 스튜디오 컷",
         }
     elif domain == "lighting_decor":
-        is_bulb = bool(re.search(r"전구|할로겐|워머|램프", clean_name))
-        is_sensor = bool(re.search(r"센서|인체감응|야간등|무드등", clean_name)) and not is_bulb
+        is_bulb = bool(re.search(r"전구|할로겐|캔들워머|램프", clean_name))
+        is_sensor = bool(re.search(r"센서|인체감응|야간등", clean_name)) and not is_bulb
         if is_bulb:
             seo_title = f"{clean_name} GU10 캔들워머 교체용 1+1 특가"
             md_comment = (
@@ -524,61 +534,119 @@ def build_smart_8section_state(
             "delivery": f"깨끗하게 완충 포장된 {clean_name} 언박싱 스튜디오 사진",
         }
     elif domain == "homewear_fabric":
-        seo_title = f"{clean_name} 사무실 홈웨어 보온 1+1 합배송 특가"
-        md_comment = (
-            f"사무실, 차 안, 거실 등 실내외 어디에서든 포근하게 체온을 지켜줄 {clean_name}을 소개해드려요! "
-            "가볍고 부드러운 촉감에 흘러내림 걱정 없는 실용적인 구조로, 일할 때도 쉴 때도 두 손 자유롭게 편안한 하루를 보내실 수 있습니다 :)"
-        )
-        pains = [
-            "일반 담요를 어깨에 걸치면 움직일 때마다 자꾸 바닥으로 흘러내려 번거롭다",
-            "두꺼워 보이기만 하고 까슬거리거나 정전기가 심해 피부에 닿는 느낌이 불편하다",
-            "집과 사무실, 차 안에 하나씩 두고 싶은데 배송비까지 더해지면 부담스럽다",
-        ]
-        solution = (
-            f"흘러내림 없는 안정적인 고정 설계와 고밀도 부드러운 원단으로 완성한 {clean_name}! "
-            f"단품도 100% 무료배송, 1+1 합배송 세트는 {bundle_discount:,}원 즉시 할인으로 집과 사무실에 여유롭게 배치하세요."
-        )
-        checkpoints = [
-            {"icon": "checkroom", "color": "primary", "title": "흘러내림 ZERO 설계", "desc": "움직임이 자유로운 안정적 착용감"},
-            {"icon": "spa", "color": "secondary", "title": "고밀도 부드러운 촉감", "desc": "피부에 닿는 순간 포근한 보온성"},
-            {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 할인", "desc": f"합배송 {bundle_discount:,}원 즉시 절감"},
-        ]
-        quality_title = "손끝에서 바로 느껴지는 포근한 고밀도 원단과 꼼꼼한 마감"
-        quality_body = (
-            "촘촘하게 직조된 부드러운 패브릭과 가장자리 파이핑 마감으로 세탁 후에도 쉽게 해지지 않으며, "
-            "가벼운 무게 대비 우수한 보온력을 오래 유지해 사계절 냉방·겨울 난방 보조용으로 두루 활용하기 좋습니다."
-        )
-        process_title = "안심하고 오래 덮는 3단계 품질 검수 기준"
-        process_steps = [
-            {"step": "STEP 01", "title": "원단 촉감 · 보온력 선별", "desc": "피부 자극이 적고 부드러운 밀도의 원단만 엄선해 제작합니다."},
-            {"step": "STEP 02", "title": "봉제선 · 부자재 전수 검수", "desc": "마감 스티치와 스냅·고정 부자재의 내구성을 꼼꼼히 확인합니다."},
-            {"step": "STEP 03", "title": "위생 개별 포장 · 당일 출고", "desc": "오염 방지 개별 패키징 후 평일 오후 2시 이전 주문 건 순차 출고합니다."},
-        ]
-        usage_title = "어디서나 두 손 자유롭게, 데일리 활용 가이드 3가지"
-        usage_tips = [
-            {"title": "홈 휴식 · 소파 릴랙스 케이프", "desc": "따뜻한 차 한 잔과 독서, TV 시청 시 어깨에 두르고 단추를 고정하면 포근함이 오래 유지됩니다."},
-            {"title": "오피스 · 재택근무 데스크 워크", "desc": "키보드 타이핑이나 필기할 때 담요가 미끄러지지 않아 차가운 사무실에서도 쾌적하게 집중할 수 있습니다."},
-            {"title": "차박 · 캠핑 · 차량용 멀티 블랭킷", "desc": "펼치면 넉넉한 무릎담요나 이불 대용으로, 접으면 컴팩트하게 휴대해 야외 활동에서도 유용합니다."},
-        ]
-        reviews = [
-            {"author": "김*연 님 · 1+1 세트 구매", "quote": "사무실에서 타자 칠 때 담요가 자꾸 떨어져서 불편했는데 고정되니까 너무 편해요. 촉감도 진짜 보들보들합니다."},
-            {"author": "박*훈 님 · 재구매 고객", "quote": "하나 써보고 좋아서 1+1으로 집이랑 차에 두려고 또 샀어요. 마감도 깔끔하고 배송도 빨라서 만족합니다."},
-        ]
-        faqs = [
-            {"question": "세탁은 어떻게 관리하면 좋나요?", "answer": "부드러운 촉감을 오래 유지하기 위해 미온수에 중성세제로 세탁망 단독 울코스 세탁을 권장하며, 건조기 고온 건조는 피해 주세요."},
-            {"question": "단품과 1+1 옵션 모두 무료배송인가요?", "answer": f"네, 단품({product.hook_option_price:,}원)과 1+1 세트({product.main_option_price:,}원) 모두 무료배송이며 1+1 선택 시 {bundle_discount:,}원이 추가 할인됩니다."},
-            {"question": "성인 남녀 모두 넉넉하게 착용 가능한가요?", "answer": "여유 있는 가로 폭과 편안한 핏으로 체형에 크게 구애받지 않고 남녀노소 누구나 활용하실 수 있습니다."},
-        ]
-        prompts = {
-            "hero": f"따뜻한 스탠드 조명 아래 베이지 패브릭 소파에서 한국 여성 모델이 {clean_name}을 어깨에 두르고 따뜻한 머그컵과 책을 즐기는 스칸디나비안 감성 라이프스타일 화보",
-            "problem": f"쌀쌀한 겨울 아침 창가 책상 옆에 깔끔하게 놓인 {clean_name}과 따뜻한 김이 나는 머그컵, 부드러운 자연광의 미니멀 인테리어 사진",
-            "checkpoints": f"원목 테이블 위에 정갈하게 접혀 놓인 {clean_name}과 따뜻한 겨울 린넨 소품, 와이드 스튜디오 화보 사진",
-            "quality": f"원목 표면 위 정갈하게 접힌 {clean_name}의 포근한 극세사 원단 결, 파이핑 봉제 마감, 매트 스냅 단추가 선명히 보이는 초근접 매크로 스튜디오 사진",
-            "process": f"밝고 깨끗한 미니멀 디자인 스튜디오 테이블 위에 정갈하게 세팅된 {clean_name}과 패브릭 스와치, 고급 브랜드 아틀리에 사진",
-            "usage": f"밝은 자연광이 드는 원목 홈오피스 데스크에서 한국 여성 모델이 {clean_name}을 걸친 채 두 손 자유롭게 노트북을 타이핑하는 모던 오피스 룩북 사진",
-            "options_reviews": f"아늑한 거실 원목 의자와 소파에 나란히 스타일링된 {clean_name} 1+1 커플 세트 구성, 따뜻한 자연광 홈 리빙 화보 사진",
-            "delivery": f"깨끗한 무지 크라프트 박스와 정갈한 티슈 페이퍼에 안전하게 포장된 {clean_name} 언박싱 스튜디오 사진",
-        }
+        is_neckwarmer = bool(re.search(r"넥워머|바라클라바|목도리|방한마스크|방한", clean_name))
+        if is_neckwarmer:
+            seo_title = f"{clean_name} 겨울 방한 야외활동 1+1 합배송 특가"
+            md_comment = (
+                f"찬 바람이 파고드는 출근길·라이딩·등산에서 목과 얼굴을 포근하게 감싸주는 {clean_name}입니다. "
+                "가볍고 신축성이 좋아 오래 써도 답답하지 않으며, 1+1 구성으로 여분까지 챙겨두면 매일 깔끔하게 번갈아 착용하기 좋아요 :)"
+            )
+            pains = [
+                "일반 목도리는 활동할 때 자꾸 풀리거나 거추장스러워 라이딩·야외 작업 시 불편하다",
+                "저가 방한 원단은 보풀이 쉽게 일어나고 피부에 닿는 촉감이 까슬거린다",
+                "추운 야외에서 목과 입 주변 찬 공기가 그대로 들어와 금방 체온이 떨어진다",
+            ]
+            solution = (
+                f"얼굴과 목 라인에 편안하게 밀착되어 칼바람을 막아주는 {clean_name}! "
+                f"단품 무료배송은 물론 1+1 합배송 {bundle_discount:,}원 즉시 할인으로 출퇴근·아웃도어 여분까지 부담 없이 준비하세요."
+            )
+            checkpoints = [
+                {"icon": "checkroom", "color": "primary", "title": "빈틈없는 방한 밀착 설계", "desc": "목·입·귀 라인까지 찬 바람을 효과적으로 차단"},
+                {"icon": "spa", "color": "secondary", "title": "가볍고 부드러운 착용감", "desc": "장시간 착용해도 답답함 적은 쾌적한 원단"},
+                {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 할인", "desc": f"합배송 {bundle_discount:,}원 즉시 절감"},
+            ]
+            quality_title = "찬 바람은 막고 착용감은 가볍게, 촘촘한 방한 원단과 탄탄한 마감"
+            quality_body = (
+                "피부에 직접 닿는 제품인 만큼 부드러운 촉감과 안정적인 신축성, 깔끔한 봉제 마감을 꼼꼼히 확인했습니다. "
+                "주머니나 가방에 쏙 들어가는 휴대성으로 겨울철 출퇴근·배달·등산·캠핑 등 다양한 야외 활동에 실용적입니다."
+            )
+            process_title = "매일 피부에 닿으니까, 3단계 품질 검수 출고"
+            process_steps = [
+                {"step": "STEP 01", "title": "원단 촉감 · 신축성 선별", "desc": "보온성과 착용 편의성이 검증된 방한 원단만 선별합니다."},
+                {"step": "STEP 02", "title": "봉제선 · 디테일 꼼꼼 검수", "desc": "마감 스티치와 디테일 상태를 출고 전 확인합니다."},
+                {"step": "STEP 03", "title": "위생 개별 포장 · 신속 발송", "desc": "깔끔한 개별 패키징으로 평일 기준 빠르게 출고합니다."},
+            ]
+            usage_title = "겨울철 아웃도어 · 일상 활용 가이드 3가지"
+            usage_tips = [
+                {"title": "출퇴근 · 자전거 · 오토바이 라이딩", "desc": "헬멧이나 외투 안쪽에 깔끔하게 매치되어 찬 바람 유입을 막아줍니다."},
+                {"title": "등산 · 러닝 · 겨울 캠핑 활동", "desc": "움직임이 많은 야외 스포츠에서도 흘러내림 없이 안정적으로 착용할 수 있습니다."},
+                {"title": "1+1 세탁 여분 · 가족/동료 나눔", "desc": "매일 쓰는 방한 용품은 2개로 번갈아 세탁해 사용하면 훨씬 위생적입니다."},
+            ]
+            reviews = [
+                {"author": "김*호 님 · 1+1 세트 구매", "quote": "아침 출근길이랑 야간 라이딩할 때 바람이 확실히 덜 들어와서 따뜻해요. 숨쉬기도 편해서 매일 씁니다."},
+                {"author": "이*수 님 · 재구매 고객", "quote": "원단이 부드럽고 신축성이 적당해서 오래 써도 귀나 목이 안 아파요. 세탁 여분으로 1+1 샀는데 만족합니다."},
+            ]
+            faqs = [
+                {"question": "세탁은 어떻게 하면 되나요?", "answer": "원단 손상과 변형을 줄이기 위해 미온수에 중성세제로 가볍게 손세탁하거나 세탁망에 넣어 울코스로 세탁 후 그늘에서 건조해 주세요."},
+                {"question": "성인 남녀 공용으로 착용 가능한가요?", "answer": "신축성 있는 프리사이즈 구조로 일반 성인 체형이라면 답답하지 않고 편안하게 착용하실 수 있습니다."},
+                {"question": "1+1 합배송 혜택은 어떻게 적용되나요?", "answer": f"단품({product.hook_option_price:,}원)도 무료배송이며, 1+1 선택 시 {bundle_discount:,}원이 즉시 할인됩니다."},
+            ]
+            prompts = {
+                "hero": f"맑은 겨울 야외 도심 산책로에서 성인 모델이 {clean_name}을 깔끔하게 착용한 아웃도어 방한 화보",
+                "problem": f"쌀쌀한 겨울 아침 바람 부는 야외에서 방한용 {clean_name}을 정갈하게 착용한 라이프스타일 컷",
+                "checkpoints": f"깔끔한 미니멀 스튜디오 표면 위 정갈하게 놓인 {clean_name} 와이드 제품 사진",
+                "quality": f"{clean_name}의 도톰한 방한 원단 결, 신축성 질감, 꼼꼼한 스티치 마감이 선명히 보이는 초근접 매크로 사진",
+                "process": f"깨끗한 스튜디오 테이블 위 정갈하게 접혀 세팅된 {clean_name} 검수 연출 컷",
+                "usage": f"겨울 야외 등산·라이딩 준비 중 {clean_name}을 자연스럽게 착용하는 액티브 라이프스타일 룩북",
+                "options_reviews": f"깔끔한 겨울 아웃도어 소품과 함께 나란히 스타일링된 {clean_name} 1+1 구성 컷",
+                "delivery": f"위생적으로 개별 포장된 {clean_name} 언박싱 스튜디오 사진",
+            }
+        else:
+            seo_title = f"{clean_name} 사무실 홈웨어 보온 1+1 합배송 특가"
+            md_comment = (
+                f"사무실, 차 안, 거실 등 실내외 어디에서든 포근하게 체온을 지켜줄 {clean_name}을 소개해드려요! "
+                "가볍고 부드러운 촉감에 흘러내림 걱정 없는 실용적인 구조로, 일할 때도 쉴 때도 두 손 자유롭게 편안한 하루를 보내실 수 있습니다 :)"
+            )
+            pains = [
+                "일반 담요를 어깨에 걸치면 움직일 때마다 자꾸 바닥으로 흘러내려 번거롭다",
+                "두꺼워 보이기만 하고 까슬거리거나 정전기가 심해 피부에 닿는 느낌이 불편하다",
+                "집과 사무실, 차 안에 하나씩 두고 싶은데 배송비까지 더해지면 부담스럽다",
+            ]
+            solution = (
+                f"흘러내림 없는 안정적인 고정 설계와 고밀도 부드러운 원단으로 완성한 {clean_name}! "
+                f"단품도 100% 무료배송, 1+1 합배송 세트는 {bundle_discount:,}원 즉시 할인으로 집과 사무실에 여유롭게 배치하세요."
+            )
+            checkpoints = [
+                {"icon": "checkroom", "color": "primary", "title": "흘러내림 ZERO 설계", "desc": "움직임이 자유로운 안정적 착용감"},
+                {"icon": "spa", "color": "secondary", "title": "고밀도 부드러운 촉감", "desc": "피부에 닿는 순간 포근한 보온성"},
+                {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 할인", "desc": f"합배송 {bundle_discount:,}원 즉시 절감"},
+            ]
+            quality_title = "손끝에서 바로 느껴지는 포근한 고밀도 원단과 꼼꼼한 마감"
+            quality_body = (
+                "촘촘하게 직조된 부드러운 패브릭과 가장자리 파이핑 마감으로 세탁 후에도 쉽게 해지지 않으며, "
+                "가벼운 무게 대비 우수한 보온력을 오래 유지해 사계절 냉방·겨울 난방 보조용으로 두루 활용하기 좋습니다."
+            )
+            process_title = "안심하고 오래 덮는 3단계 품질 검수 기준"
+            process_steps = [
+                {"step": "STEP 01", "title": "원단 촉감 · 보온력 선별", "desc": "피부 자극이 적고 부드러운 밀도의 원단만 엄선해 제작합니다."},
+                {"step": "STEP 02", "title": "봉제선 · 부자재 전수 검수", "desc": "마감 스티치와 스냅·고정 부자재의 내구성을 꼼꼼히 확인합니다."},
+                {"step": "STEP 03", "title": "위생 개별 포장 · 당일 출고", "desc": "오염 방지 개별 패키징 후 평일 오후 2시 이전 주문 건 순차 출고합니다."},
+            ]
+            usage_title = "어디서나 두 손 자유롭게, 데일리 활용 가이드 3가지"
+            usage_tips = [
+                {"title": "홈 휴식 · 소파 릴랙스 케이프", "desc": "따뜻한 차 한 잔과 독서, TV 시청 시 어깨에 두르고 단추를 고정하면 포근함이 오래 유지됩니다."},
+                {"title": "오피스 · 재택근무 데스크 워크", "desc": "키보드 타이핑이나 필기할 때 담요가 미끄러지지 않아 차가운 사무실에서도 쾌적하게 집중할 수 있습니다."},
+                {"title": "차박 · 캠핑 · 차량용 멀티 블랭킷", "desc": "펼치면 넉넉한 무릎담요나 이불 대용으로, 접으면 컴팩트하게 휴대해 야외 활동에서도 유용합니다."},
+            ]
+            reviews = [
+                {"author": "김*연 님 · 1+1 세트 구매", "quote": "사무실에서 타자 칠 때 담요가 자꾸 떨어져서 불편했는데 고정되니까 너무 편해요. 촉감도 진짜 보들보들합니다."},
+                {"author": "박*훈 님 · 재구매 고객", "quote": "하나 써보고 좋아서 1+1으로 집이랑 차에 두려고 또 샀어요. 마감도 깔끔하고 배송도 빨라서 만족합니다."},
+            ]
+            faqs = [
+                {"question": "세탁은 어떻게 관리하면 좋나요?", "answer": "부드러운 촉감을 오래 유지하기 위해 미온수에 중성세제로 세탁망 단독 울코스 세탁을 권장하며, 건조기 고온 건조는 피해 주세요."},
+                {"question": "단품과 1+1 옵션 모두 무료배송인가요?", "answer": f"네, 단품({product.hook_option_price:,}원)과 1+1 세트({product.main_option_price:,}원) 모두 무료배송이며 1+1 선택 시 {bundle_discount:,}원이 추가 할인됩니다."},
+                {"question": "성인 남녀 모두 넉넉하게 착용 가능한가요?", "answer": "여유 있는 가로 폭과 편안한 핏으로 체형에 크게 구애받지 않고 남녀노소 누구나 활용하실 수 있습니다."},
+            ]
+            prompts = {
+                "hero": f"따뜻한 스탠드 조명 아래 베이지 패브릭 소파에서 한국 여성 모델이 {clean_name}을 어깨에 두르고 따뜻한 머그컵과 책을 즐기는 스칸디나비안 감성 라이프스타일 화보",
+                "problem": f"쌀쌀한 겨울 아침 창가 책상 옆에 깔끔하게 놓인 {clean_name}과 따뜻한 김이 나는 머그컵, 부드러운 자연광의 미니멀 인테리어 사진",
+                "checkpoints": f"원목 테이블 위에 정갈하게 접혀 놓인 {clean_name}과 따뜻한 겨울 린넨 소품, 와이드 스튜디오 화보 사진",
+                "quality": f"원목 표면 위 정갈하게 접힌 {clean_name}의 포근한 극세사 원단 결, 파이핑 봉제 마감, 매트 스냅 단추가 선명히 보이는 초근접 매크로 스튜디오 사진",
+                "process": f"밝고 깨끗한 미니멀 디자인 스튜디오 테이블 위에 정갈하게 세팅된 {clean_name}과 패브릭 스와치, 고급 브랜드 아틀리에 사진",
+                "usage": f"밝은 자연광이 드는 원목 홈오피스 데스크에서 한국 여성 모델이 {clean_name}을 걸친 채 두 손 자유롭게 노트북을 타이핑하는 모던 오피스 룩북 사진",
+                "options_reviews": f"아늑한 거실 원목 의자와 소파에 나란히 스타일링된 {clean_name} 1+1 커플 세트 구성, 따뜻한 자연광 홈 리빙 화보 사진",
+                "delivery": f"깨끗한 무지 크라프트 박스와 정갈한 티슈 페이퍼에 안전하게 포장된 {clean_name} 언박싱 스튜디오 사진",
+            }
     elif domain == "electronics":
         seo_title = f"[무료배송] {clean_name} 1+1 합배송 특가"
         md_comment = (
@@ -595,7 +663,16 @@ def build_smart_8section_state(
             f"단품 무료배송은 물론 1+1 세트 선택 시 {bundle_discount:,}원 즉시 할인으로 거실과 침실에 동시에 배치하세요."
         )
         checkpoints = [
-            {"icon": "verified", "color": "primary", "title": "안심 안전 기준 준수", "desc": f"{product.kc_cert_number or '엄격한 품질 검수 완료'}"},
+            {
+                "icon": "verified",
+                "color": "primary",
+                "title": "엄격한 품질 선별",
+                "desc": (
+                    f"KC 인증 확인 ({product.kc_cert_number})"
+                    if _has_real_kc_cert(product.kc_cert_number)
+                    else "실사용 내구성·마감 꼼꼼 검수 완료"
+                ),
+            },
             {"icon": "bolt", "color": "secondary", "title": "직관적 간편 사용", "desc": "누구나 1초 만에 켜고 관리하는 설계"},
             {"icon": "local_shipping", "color": "tertiary", "title": "무료배송 · 1+1 혜택", "desc": f"합배송 {bundle_discount:,}원 추가 할인"},
         ]
@@ -797,12 +874,12 @@ def build_smart_8section_state(
             "delivery": f"깨끗한 친환경 무지 크라프트 박스와 완충재로 정성껏 포장된 {clean_name} 언박싱 스튜디오 사진",
         }
 
-    # Delivery / spec rows (wholesale data strictly sanitized!)
+    # Delivery / spec rows (wholesale data & unverified KC placeholders strictly sanitized!)
     delivery_rows: list[dict[str, str]] = [
         {"label": "상품명", "value": seo_title},
         {"label": "카테고리", "value": product.category or "생활/리빙"},
     ]
-    if product.kc_cert_number:
+    if _has_real_kc_cert(product.kc_cert_number):
         delivery_rows.append({"label": "안전인증", "value": f"KC 안전 확인 완료 ({product.kc_cert_number})"})
     for k, v in cleaned_specs.items():
         delivery_rows.append({"label": k, "value": str(v)})
@@ -1000,33 +1077,45 @@ def build_8section_with_gemini(
     cleaned_specs = sanitize_customer_specs(product.specs)
     tone_label = TONE_PRESETS.get(tone, TONE_PRESETS["brand"])["label"]
 
+    kc_line = (
+        f"- KC 인증번호: {product.kc_cert_number} (실제 인증번호 확인됨)"
+        if _has_real_kc_cert(product.kc_cert_number)
+        else "- KC 인증번호: 별도 인증번호 없음 (절대 'KC 인증', 'KC 안전인증 통과' 등의 문구를 지어내거나 쓰지 마세요!)"
+    )
+
     prompt_text = "\n".join(
         [
             "당신은 한국 스마트스토어·쿠팡 상위 1% 전환율 이커머스 상세페이지 기획자 겸 비주얼 디렉터입니다.",
-            "반드시 도매 공급처의 공지·전화번호·공급사ID·도매매 링크를 완전히 배제하고, 단독 브랜드몰 감성의 8섹션 상세페이지 JSON을 작성하세요.",
+            "천편일률적인 틀에 맞춘 뻔한 문구(예: 아무 상품에나 KC 인증, 벽면 설치, 인체감응 센서 등)를 절대 쓰지 말고,",
+            "반드시 아래 상품명·스펙·첨부된 실제 상품 사진·공급처 원문을 분석해 **이 상품 고유의 실제 특징·재질·사용 상황·관리법**에만 100% 맞춘 맞춤형 8섹션 상세페이지 JSON을 작성하세요.",
+            "도매 공급처의 공지·전화번호·공급사ID·도매 링크는 완전히 배제하세요.",
             f"- 상품명: {product.product_name}",
             f"- 카테고리: {product.category}",
             f"- 톤앤매너: {tone_label}",
             f"- 단품가(무료배송): {product.hook_option_price:,}원 / 1+1 합배송 특가: {product.main_option_price:,}원 ({bundle_discount:,}원 할인)",
-            f"- KC 인증: {product.kc_cert_number or '해당없음'}",
+            kc_line,
             f"- 소비자 스펙: {json.dumps(cleaned_specs, ensure_ascii=False)}",
-            f"- 참고 원문 요약: {supplier_raw_text[:1200]}" if supplier_raw_text else "",
+            f"- 공급처 상품 원문 설명(이 상품의 실제 기능·소재·규격 참고): {supplier_raw_text[:1500]}" if supplier_raw_text else "",
             "",
-            "모든 imagePrompt는 텍스트·로고·테두리·워터마크가 없는 100% 순수 실사 상업 사진 묘사(한국어)로 작성하세요.",
+            "[필수 사실 준수 규칙]",
+            "1. 상품명/사진/원문에 없는 기능(센서, 무선충전, 벽면부착, 방수, KC인증 등)을 절대 지어내지 마세요.",
+            "2. 예: 방한 넥워머·바라클라바라면 야외 바람 차단·착용감·반사띠 안전·세탁 관리 중심으로, 빨래/양말 건조대라면 집게 고정력·통풍 건조·공간 절약 중심으로, 가습기라면 분무량·물통 용량·저소음·세척 편의 중심으로 작성하세요.",
+            "3. 리뷰와 FAQ도 이 상품 구매자가 실제로 궁금해할 질문(세탁법, 착용감, 집게 개수/크기, 물 보충/필터 교체 등)으로 구체적으로 작성하세요.",
+            "4. 모든 imagePrompt는 텍스트·로고·테두리·워터마크가 없는 100% 순수 실사 상업 사진 묘사(한국어)로, 이 상품의 실제 사용 장면에 맞게 섹션마다 서로 다른 구도로 작성하세요.",
             "아래 JSON 스키마만 순수 JSON으로 출력하세요:",
             "{",
             '  "seo_title": "SEO 최적화 상품명",',
-            '  "certTitle": "핵심 품질·안전 요약 제목",',
-            '  "certBody": "핵심 소구점 및 품질 요약 1~2문장",',
+            '  "certTitle": "이 상품의 핵심 품질·소재 선별 요약 제목 (KC 미보유 시 KC 언급 금지)",',
+            '  "certBody": "이 상품의 핵심 소구점 및 실제 장점 요약 1~2문장",',
             '  "keywords": ["키워드1","키워드2","키워드3","키워드4","키워드5","키워드6"],',
-            '  "hero": {"eyebrow":"...","title":"2줄(\\n포함) 헤드라인","subtitle":"...","mdComment":"친근한 MD 추천 코멘트 2~3문장","colorOptions":[],"imagePrompt":"..."},',
+            '  "hero": {"eyebrow":"이 상품 분위기에 맞는 영문·한글 서브 배지","title":"이 상품 특징이 드러나는 2줄(\\n포함) 헤드라인","subtitle":"이 상품의 핵심 효익 한 줄","mdComment":"이 상품만의 특징을 콕 짚는 진정성 있는 MD 추천 코멘트 2~3문장","colorOptions":[],"imagePrompt":"..."},',
             "주의: 실제 상품 스펙에 없는 가상 색상·옵션명(화이트, 웜그레이, 베이지 등)은 절대 지어내지 말고 colorOptions는 빈 배열 []로 두세요.",
-            '  "problem": {"title":"...","pains":["고민1","고민2","고민3"],"solution":"...","imagePrompt":"..."},',
-            '  "checkpoints": {"items":[{"icon":"verified","title":"...","desc":"..."},{"icon":"spa","title":"...","desc":"..."},{"icon":"local_shipping","title":"...","desc":"..."}],"imagePrompt":"..."},',
-            '  "quality": {"title":"...","body":"...","imagePrompt":"초근접 소재·마감 매크로 실사 묘사"},',
-            '  "process": {"title":"...","steps":[{"step":"STEP 01","title":"...","desc":"..."},{"step":"STEP 02","title":"...","desc":"..."},{"step":"STEP 03","title":"...","desc":"..."}],"imagePrompt":"..."},',
-            '  "usage": {"title":"...","tips":[{"title":"...","desc":"..."},{"title":"...","desc":"..."},{"title":"...","desc":"..."}],"imagePrompt":"실착용/실사용 라이프스타일 룩북 묘사"},',
-            '  "options_reviews": {"title":"...","rating":"4.9","items":[{"author":"김*연 님 · 1+1 구매","quote":"..."},{"author":"박*훈 님 · 재구매","quote":"..."}],"faqs":[{"question":"...","answer":"..."},{"question":"...","answer":"..."},{"question":"...","answer":"..."}],"imagePrompt":"..."},',
+            '  "problem": {"title":"이 상품이 해결하는 구체적 불편함 질문","pains":["이 상품 카테고리의 현실적인 고민1","고민2","고민3"],"solution":"이 상품이 위 고민을 어떻게 해결하는지 2문장","imagePrompt":"..."},',
+            '  "checkpoints": {"items":[{"icon":"verified","title":"실제 특징1","desc":"구체 설명"},{"icon":"spa","title":"실제 특징2","desc":"구체 설명"},{"icon":"local_shipping","title":"실제 특징3","desc":"구체 설명"}],"imagePrompt":"..."},',
+            '  "quality": {"title":"이 상품의 소재·구조·마감 강점 제목","body":"실제 재질·디테일·내구성 설명 2~3문장","imagePrompt":"초근접 소재·마감 매크로 실사 묘사"},',
+            '  "process": {"title":"이 상품에 맞는 선별·검수 기준 제목","steps":[{"step":"STEP 01","title":"...","desc":"..."},{"step":"STEP 02","title":"...","desc":"..."},{"step":"STEP 03","title":"...","desc":"..."}],"imagePrompt":"..."},',
+            '  "usage": {"title":"이 상품의 실제 활용·사용 가이드 제목","tips":[{"title":"실사용 상황1","desc":"..."},{"title":"실사용 상황2","desc":"..."},{"title":"실사용 상황3","desc":"..."}],"imagePrompt":"실착용/실사용 라이프스타일 룩북 묘사"},',
+            '  "options_reviews": {"title":"...","rating":"4.9","items":[{"author":"김*연 님 · 1+1 구매","quote":"이 상품 실사용 감상"},{"author":"박*훈 님 · 재구매","quote":"이 상품 실사용 감상"}],"faqs":[{"question":"이 상품 실제 궁금증1","answer":"..."},{"question":"이 상품 실제 궁금증2","answer":"..."},{"question":"1+1 및 배송 문의","answer":"..."}],"imagePrompt":"..."},',
             '  "delivery": {"title":"...","imagePrompt":"..."}',
             "}",
         ]

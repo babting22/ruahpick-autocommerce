@@ -268,18 +268,26 @@ def generate_copy_with_gemini(
             "자연스럽고 신뢰감 있는 문장으로 정리하여 `supplier_translated_desc` 필드에 담아주세요.\n"
         )
 
+    from app.engines.detail_builder_8step import _has_real_kc_cert
+
+    kc_label = (
+        product.kc_cert_number
+        if _has_real_kc_cert(product.kc_cert_number)
+        else "해당없음 (KC 인증 문구 언급 금지)"
+    )
+
     prompt = (
         "당신은 한국 스마트스토어·쿠팡 상위 1% 전환율 전문 이커머스 카피라이터이자 비주얼 디렉터입니다.\n"
         "도매 공급사의 투박한 배너, 전화번호, 공지사항을 배제하고, "
-        "우리 단독 브랜드몰의 감성에 맞춘 설득력 높은 한국어 상세페이지 카피와 "
+        "상품명과 실제 특징·소재·용도에 100% 맞춘 설득력 높은 한국어 상세페이지 카피와 "
         "15초 숏폼 대본(Hook-Body-CTA), 카드뉴스(5장), "
         "그리고 소비자의 구매욕을 자극할 라이프스타일 배경 및 실착용 연출 컷 가이드(lifestyle_scenes 2개 이상)를 "
-        "JSON 스키마에 맞춰 생성하세요.\n\n"
+        "JSON 스키마에 맞춰 생성하세요. (실제 없는 KC인증·기능은 절대 창작 금지)\n\n"
         f"- 상품명: {product.product_name}\n"
         f"- 카테고리: {product.category}\n"
         f"- 1번 미끼 옵션가(단품, 무료배송): {product.hook_option_price:,}원\n"
         f"- 2번 주력 옵션가(1+1 합배송, {bundle_discount:,}원 할인): {product.main_option_price:,}원\n"
-        f"- KC 인증번호: {product.kc_cert_number or '해당없음'}\n"
+        f"- KC 인증번호: {kc_label}\n"
         f"- 상세 스펙: {json.dumps(sanitize_customer_specs(product.specs), ensure_ascii=False)}\n"
         f"{supplier_context}"
     )

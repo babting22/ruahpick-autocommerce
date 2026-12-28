@@ -189,3 +189,57 @@ class TestContentGeneratorPhase2:
         assert res["width"] == 860
         assert res["height"] == 645
         assert res["image_url"].startswith("/generated/DM-OR-TEST_sec_hero")
+
+    def test_no_fake_kc_on_neckwarmer_and_humidifier_not_misclassified_as_sensor_lamp(self):
+        """넥워머에는 KC 문구·담요 문구가 절대 나오지 않고, 무드등 가습기는 센서등으로 오분류되지 않아야 함."""
+        import json
+        from app.engines.detail_builder_8step import (
+            _detect_product_domain,
+            _has_real_kc_cert,
+            build_smart_8section_state,
+        )
+
+        assert _has_real_kc_cert("KC-SUPPLY-CERTIFIED") is False
+        assert _has_real_kc_cert("XU102938-25001A") is True
+
+        db = _make_memory_session()
+        nw = Product(
+            supplier_name="도매토피아",
+            supplier_product_code="DTOP-1371337",
+            product_name="안전 반사띠 넥워머 바라클라바(카키)",
+            category="겨울용품",
+            supply_price=6500,
+            supply_shipping_fee=2500,
+            hook_option_price=11100,
+            main_option_price=19900,
+            expected_margin_rate=11.72,
+            stock_qty=100,
+            kc_cert_number="KC-SUPPLY-CERTIFIED",
+        )
+        state_nw = build_smart_8section_state(nw)
+        dumped_nw = json.dumps(state_nw, ensure_ascii=False)
+        assert "KC-SUPPLY-CERTIFIED" not in dumped_nw
+        assert "KC 안전" not in dumped_nw
+        assert "담요" not in dumped_nw
+        assert "방한" in dumped_nw
+
+        assert _detect_product_domain("USB 무드등 가습기 충전식가습기", "생활/디지털") == "electronics"
+        hum = Product(
+            supplier_name="도매매",
+            supplier_product_code="DOME-66177151",
+            product_name="USB 무드등 가습기 충전식가습기 탁상가습기",
+            category="생활/디지털",
+            supply_price=12580,
+            supply_shipping_fee=3000,
+            hook_option_price=18800,
+            main_option_price=36100,
+            expected_margin_rate=29.87,
+            stock_qty=150,
+            kc_cert_number="KC-SUPPLY-CERTIFIED",
+        )
+        state_hum = build_smart_8section_state(hum)
+        dumped_hum = json.dumps(state_hum, ensure_ascii=False)
+        assert "움직임을 감지" not in dumped_hum
+        assert "벽에 못을 박지" not in dumped_hum
+        assert "KC-SUPPLY-CERTIFIED" not in dumped_hum
+        db.close()
