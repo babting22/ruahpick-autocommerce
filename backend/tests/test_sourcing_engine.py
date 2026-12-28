@@ -411,3 +411,29 @@ class TestSourcingFailSafeRules:
         multi = MultiSupplierAdapter([MockSupplierAdapter()])
         reship = multi.submit_defect_reship_request("DM-2026-001", "PO-1", "파손")
         assert reship.get("status") == "ACCEPTED"
+
+    def test_openrouter_web_price_fallback_when_korean_portals_blocked(self, monkeypatch):
+        """해외 클라우드 IP에서 에누리·롯데온·11번가가 모두 차단되면 OpenRouter :online 웹검색으로 시중가 자동 검증."""
+        import app.adapters.markets as m
+        import app.config as cfg
+
+        monkeypatch.setattr(m, "_query_enuri_live", lambda *a, **kw: {"ok": False})
+        monkeypatch.setattr(m, "_query_lotteon_live", lambda *a, **kw: {"ok": False})
+        monkeypatch.setattr(m, "_query_11st_live", lambda *a, **kw: {"ok": False})
+        monkeypatch.setattr(
+            m,
+            "_query_openrouter_online_price_intel",
+            lambda product_name, query, api_key, timeout=20: {
+                "ok": True,
+                "low_price": 15900,
+                "benchmark_price": 18900,
+                "seller_count": 4,
+            },
+        )
+        fake_settings = cfg.Settings(openrouter_api_key="sk-or-v1-test")
+        monkeypatch.setattr(m, "get_settings", lambda: fake_settings)
+
+        intel = m.query_market_price_intel("USB 무드등 가습기 충전식 탁상가습기")
+        assert intel["source"] == "OPENROUTER_WEB_LIVE"
+        assert intel["seller_count"] == 4
+        assert intel["benchmark_price"] == 15900

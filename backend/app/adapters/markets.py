@@ -626,6 +626,92 @@ def _query_naver_shopping_openapi_live(
         return {"ok": False, "seller_count": None, "matched_prices": [], "all_prices": []}
 
 
+# 12-hour in-memory cache for OpenRouter live web price verification (prevents duplicate token spend)
+_OPENROUTER_PRICE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_OPENROUTER_PRICE_CACHE_TTL = 12 * 3600
+
+
+def _query_openrouter_online_price_intel(
+    product_name: str,
+    query: str,
+    api_key: str,
+    timeout: int = 20,
+) -> dict[str, Any]:
+    """Fallback live Korean retail price & seller check via OpenRouter web search (`:online`).
+
+    Used automatically on overseas cloud servers (e.g., Render Singapore) where direct Korean
+    retail portals (Enuri / LotteON / 11st) geo-block foreign IPs.
+    """
+    import json
+    import re
+    import time
+    from app.adapters.openrouter import openrouter_chat_completion
+
+    cache_key = re.sub(r"\s+", " ", (query or product_name or "").strip().lower())
+    now_ts = time.time()
+    cached = _OPENROUTER_PRICE_CACHE.get(cache_key)
+    if cached and (now_ts - cached[0]) < _OPENROUTER_PRICE_CACHE_TTL:
+        return cached[1]
+
+    prompt = (
+        "한국 온라인 쇼핑몰(네이버 스마트스토어, 쿠팡, 11번가, 롯데온, G마켓, 옥션)에서 "
+        "아래 상품과 동일하거나 가장 유사한 상품의 현재 실제 시중 판매 최저가(원), 대표 시중가(원), "
+        "그리고 동일 상품 판매처 수(정수)를 웹검색해서 아래 JSON 형식으로만 답해줘.\n"
+        f"상품명: {product_name}\n"
+        f"핵심검색어: {query}\n"
+        '응답 형식(순수 JSON만): {"low_price": 15000, "benchmark_price": 18000, "seller_count": 5}\n'
+        "주의: 검색 결과가 전혀 없으면 null로 채워줘. 가격 단위는 원(정수)."
+    )
+    try:
+        raw_text, _used_model = openrouter_chat_completion(
+            api_key=api_key,
+            prompt=prompt,
+            model_candidates=["openai/gpt-4o-mini:online", "perplexity/sonar"],
+            json_mode=False,
+            timeout=timeout,
+        )
+        cleaned = re.sub(r"```json\s*|```\s*", "", raw_text or "", flags=re.IGNORECASE).strip()
+        s_idx = cleaned.find("{")
+        e_idx = cleaned.rfind("}")
+        if s_idx < 0 or e_idx <= s_idx:
+            return {"ok": False}
+        obj = json.loads(cleaned[s_idx : e_idx + 1])
+
+        def _to_int(v: Any) -> int | None:
+            if v is None or isinstance(v, bool):
+                return None
+            try:
+                n = int(round(float(str(v).replace(",", "").strip())))
+                return n
+            except Exception:
+                return None
+
+        low_p = _to_int(obj.get("low_price"))
+        bench_p = _to_int(obj.get("benchmark_price")) or low_p
+        sellers = _to_int(obj.get("seller_count"))
+
+        if low_p is not None and not (300 <= low_p <= 5_000_000):
+            low_p = None
+        if bench_p is not None and not (300 <= bench_p <= 5_000_000):
+            bench_p = None
+        if sellers is not None and sellers < 0:
+            sellers = None
+
+        if bench_p is None and sellers is None:
+            return {"ok": False}
+
+        res = {
+            "ok": True,
+            "low_price": low_p or bench_p,
+            "benchmark_price": bench_p or low_p,
+            "seller_count": sellers if sellers is not None else 5,
+        }
+        _OPENROUTER_PRICE_CACHE[cache_key] = (now_ts, res)
+        return res
+    except Exception:
+        return {"ok": False}
+
+
 def query_market_price_intel(
     product_name: str,
     model_code: str = "",
@@ -760,6 +846,23 @@ def query_market_price_intel(
             seller_count = cp_cnt if seller_count is None else max(seller_count, cp_cnt)
             if cp.get("prices"):
                 exact_prices.extend(cp["prices"])
+
+    # 5. Overseas-cloud fallback: if ALL direct Korean mall lookups were blocked/unavailable
+    #    (e.g., Render Singapore IP), automatically query live Korean retail prices via OpenRouter `:online`
+    if not sources and (settings.openrouter_api_key or "").strip():
+        or_res = _query_openrouter_online_price_intel(
+            product_name=product_name,
+            query=used_query,
+            api_key=settings.openrouter_api_key.strip(),
+        )
+        if or_res.get("ok"):
+            sources.append("OPENROUTER_WEB_LIVE")
+            if or_res.get("seller_count") is not None:
+                seller_count = int(or_res["seller_count"])
+            if or_res.get("low_price"):
+                exact_prices.append(int(or_res["low_price"]))
+            if or_res.get("benchmark_price"):
+                exact_prices.append(int(or_res["benchmark_price"]))
 
     source_label = "+".join(sources) if sources else "UNAVAILABLE"
 

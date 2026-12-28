@@ -105,7 +105,8 @@ class DomemaeLiveAdapter(BaseSupplierAdapter):
         import time
 
         is_wide_scan = len(search_keywords) >= 6
-        max_checked_per_kw = 6 if is_wide_scan else 14
+        is_cloud_prod = get_settings().app_env == "production"
+        max_checked_per_kw = 2 if (is_wide_scan and is_cloud_prod) else (6 if is_wide_scan else 14)
         blue_ocean_limit = 2 if is_wide_scan else 4
 
         seen_lock = threading.Lock()
@@ -477,7 +478,8 @@ class OwnerclanLiveAdapter(BaseSupplierAdapter):
             print(f"OwnerclanLiveAdapter auth error: {e}")
             return []
 
-        first_limit = 4 if len(search_keywords) >= 5 else 6
+        is_cloud_prod = get_settings().app_env == "production"
+        first_limit = 2 if (len(search_keywords) >= 5 and is_cloud_prod) else (4 if len(search_keywords) >= 5 else 6)
         seen_lock = threading.Lock()
         seen_keys: set[str] = set()
 
