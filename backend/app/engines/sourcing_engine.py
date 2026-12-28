@@ -475,16 +475,53 @@ def load_sourcing_schedule_state() -> dict[str, Any]:
     return base
 
 
+def has_midnight_sourcing_run_today_in_db(
+    db: Session,
+    now_kst: datetime | None = None,
+) -> bool:
+    """Check persistent DB (PostgreSQL/SQLite) AlertLog so ephemeral container restarts never re-run today's cycle."""
+    from app.db.models import AlertLog
+
+    cur = now_kst or get_kst_now()
+    # Treat cur's calendar date (Y-M-D) as KST wall-clock date: KST 00:00 == UTC prev day 15:00
+    kst_midnight_naive = datetime(cur.year, cur.month, cur.day, 0, 0, 0)
+    utc_midnight_naive = kst_midnight_naive - timedelta(hours=9)
+    utc_midnight = utc_midnight_naive.replace(tzinfo=timezone.utc)
+
+    rows = (
+        db.query(AlertLog.created_at)
+        .filter(AlertLog.alert_type == "MIDNIGHT_SOURCING")
+        .order_by(AlertLog.created_at.desc())
+        .limit(10)
+        .all()
+    )
+    for (created_at,) in rows:
+        if created_at is None:
+            continue
+        if created_at.tzinfo is not None:
+            if created_at.astimezone(timezone.utc) >= utc_midnight:
+                return True
+        else:
+            if created_at >= utc_midnight_naive:
+                return True
+    return False
+
+
 def needs_today_midnight_catchup(
     now_kst: datetime | None = None,
     state: dict[str, Any] | None = None,
+    db: Session | None = None,
 ) -> bool:
     """Return True if today's KST calendar date has not yet executed an automated midnight/catch-up cycle."""
     cur = now_kst or get_kst_now()
     today_str = cur.strftime("%Y-%m-%d")
     current_state = state if state is not None else load_sourcing_schedule_state()
     last_auto_date = current_state.get("last_auto_cycle_date_kst")
-    return last_auto_date != today_str
+    if last_auto_date == today_str:
+        return False
+    if db is not None and has_midnight_sourcing_run_today_in_db(db, cur):
+        return False
+    return True
 
 
 def save_sourcing_schedule_state(

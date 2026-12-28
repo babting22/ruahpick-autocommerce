@@ -309,13 +309,17 @@ def get_active_scheduler() -> BackgroundScheduler | None:
 def run_catchup_if_missed_today(
     trigger_type: str = "CATCHUP_MISSED_MIDNIGHT",
 ) -> dict[str, Any] | None:
-    """Safety net: if today's KST 00:00 cycle was missed (PC off or asleep), run it once."""
+    """Safety net: if today's KST 00:00 cycle was missed, run it at most ONCE per KST day.
+
+    Checks BOTH local state file and persistent DB (AlertLog) so Render container
+    restarts / redeploys / sleep-wake cycles never trigger duplicate runs or Telegram reports.
+    """
     from app.engines.sourcing_engine import needs_today_midnight_catchup
 
     with _CATCHUP_LOCK:
-        if not needs_today_midnight_catchup():
-            return None
         with SessionLocal() as db:
+            if not needs_today_midnight_catchup(db=db):
+                return None
             return run_midnight_auto_sourcing_cycle(db, trigger_type=trigger_type)
 
 
@@ -341,8 +345,12 @@ def start_scheduler():
             sync_tracking_and_ship(db)
 
     def job_midnight_auto_sourcing():
+        from app.engines.sourcing_engine import needs_today_midnight_catchup
+
         with _CATCHUP_LOCK:
             with SessionLocal() as db:
+                if not needs_today_midnight_catchup(db=db):
+                    return
                 run_midnight_auto_sourcing_cycle(db, trigger_type="AUTO_MIDNIGHT_KST")
 
     def job_startup_catchup():
@@ -364,23 +372,24 @@ def start_scheduler():
         coalesce=True,
         misfire_grace_time=43200,  # 12-hour grace window for brief PC sleep
     )
-    # Periodic wake-from-sleep guard: ensures today's midnight cycle runs once if PC slept past 00:00 KST
-    scheduler.add_job(
-        job_sleep_catchup_guard,
-        "interval",
-        minutes=30,
-        id="job_midnight_catchup_guard",
-        replace_existing=True,
-        coalesce=True,
-    )
-    # Startup catch-up: runs 5 seconds after server boot if today's KST cycle hasn't executed yet
-    scheduler.add_job(
-        job_startup_catchup,
-        "date",
-        run_date=datetime.now(timezone.utc) + timedelta(seconds=5),
-        id="job_midnight_startup_catchup",
-        replace_existing=True,
-    )
+    # On production cloud (Render Free Tier), GitHub Actions triggers KST 00:00 once daily.
+    # Avoid firing startup catch-up on every container redeploy/wake; keep it for local PC mode only.
+    if get_settings().app_env != "production":
+        scheduler.add_job(
+            job_sleep_catchup_guard,
+            "interval",
+            minutes=30,
+            id="job_midnight_catchup_guard",
+            replace_existing=True,
+            coalesce=True,
+        )
+        scheduler.add_job(
+            job_startup_catchup,
+            "date",
+            run_date=datetime.now(timezone.utc) + timedelta(seconds=5),
+            id="job_midnight_startup_catchup",
+            replace_existing=True,
+        )
 
     scheduler.start()
     _ACTIVE_SCHEDULER = scheduler

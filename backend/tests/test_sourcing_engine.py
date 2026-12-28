@@ -207,6 +207,29 @@ class TestSourcingFailSafeRules:
             state={"last_auto_cycle_date_kst": "2026-12-17"},
         ) is False
 
+        # Ephemeral container restart (Render Free Tier wipes local JSON state):
+        # persistent DB AlertLog from today KST must STILL block duplicate catch-up & Telegram spam!
+        from datetime import timezone
+        from app.db.models import AlertLog
+
+        db = _make_memory_session()
+        db.add(
+            AlertLog(
+                alert_type="MIDNIGHT_SOURCING",
+                severity="INFO",
+                title="자정(KST 00:00) 자동 소싱 완료",
+                message="test",
+                created_at=datetime(2026, 12, 16, 15, 5, 0, tzinfo=timezone.utc),  # 2026-12-17 00:05 KST
+            )
+        )
+        db.commit()
+        assert needs_today_midnight_catchup(
+            now_kst=today_kst,
+            state={"last_auto_cycle_date_kst": None},
+            db=db,
+        ) is False
+        db.close()
+
     def test_live_item_blocks_when_seller_count_unverified_and_ignores_numeric_id(self, monkeypatch):
         from app.adapters.markets import _extract_core_search_query
         import app.engines.sourcing_engine as se
