@@ -1,0 +1,12 @@
+.git
+.env
+*.db
+*.db-journal
+backend/.venv
+backend/**/__pycache__
+backend/.pytest_cache
+frontend/node_modules
+frontend/.next
+frontend/out
+frontend/public/generated
+.github

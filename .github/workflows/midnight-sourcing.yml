@@ -1,0 +1,35 @@
+name: KST 00:00 Automated Sourcing Cycle
+
+on:
+  schedule:
+    # 15:00 UTC = 00:00 KST (Asia/Seoul) every day
+    - cron: "0 15 * * *"
+  workflow_dispatch:
+
+jobs:
+  trigger-midnight-sourcing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Cloud Backend and Run Midnight Sourcing
+        env:
+          LIVE_API_URL: ${{ vars.LIVE_API_URL }}
+        run: |
+          if [ -z "$LIVE_API_URL" ]; then
+            echo "LIVE_API_URL repository variable is not configured yet. Skipping."
+            exit 0
+          fi
+          BASE="${LIVE_API_URL%/}"
+          echo "Waking backend at $BASE/health ..."
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 25 "$BASE/health"; then
+              echo "Backend is awake!"
+              break
+            fi
+            echo "Attempt $i failed (cold start), retrying in 10s..."
+            sleep 10
+          done
+          echo "Triggering KST 00:00 auto-sourcing cycle..."
+          curl -fsS --max-time 300 -X POST "$BASE/api/products/sourcing/run-midnight-now" \
+            -H "Content-Type: application/json"
+          echo ""
+          echo "Midnight sourcing cycle finished!"

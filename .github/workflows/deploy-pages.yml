@@ -41,6 +41,7 @@ jobs:
         working-directory: frontend
         env:
           GITHUB_PAGES: "true"
+          NEXT_PUBLIC_API_URL: ${{ vars.LIVE_API_URL }}
         run: |
           npm run build
           touch out/.nojekyll

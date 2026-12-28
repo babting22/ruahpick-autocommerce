@@ -86,3 +86,16 @@ app.include_router(cs.router)
 @app.get("/health")
 def health_check() -> dict:
     return {"status": "ok", "service": "auto-commerce-studio"}
+
+
+@app.get("/api/system/outbound-ip")
+def get_outbound_ip() -> dict:
+    """Return this backend server's public outbound IP (for Naver Commerce API IP whitelisting)."""
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen("https://api.ipify.org", timeout=6) as resp:
+            ip = resp.read().decode("utf-8").strip()
+        return {"ok": True, "outbound_ip": ip}
+    except Exception as e:
+        return {"ok": False, "outbound_ip": None, "error": str(e)}
