@@ -1029,10 +1029,61 @@ export default function ContentStudioPage() {
             )}
 
             <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <div className="flex items-center gap-2 font-bold text-sm text-slate-900 mb-3">
-                <Film className="w-4 h-4 text-indigo-600" />
-                <span>15초 숏폼 대본 (릴스 · 쇼츠 · 틱톡)</span>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+                  <Film className="w-4 h-4 text-indigo-600" />
+                  <span>실사용 드라마 숏폼 (상세페이지 상단 반영)</span>
+                </div>
+                {builderState?.top_shortform?.cdn_url && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                    네이버 CDN 상단 영구 유지
+                  </span>
+                )}
               </div>
+
+              {builderState?.top_shortform &&
+                (builderState.top_shortform.cdn_url ||
+                  builderState.top_shortform.gif_url ||
+                  builderState.top_shortform.video_url) && (
+                  <div className="mb-4 rounded-xl bg-slate-950 p-3 text-center space-y-2 border border-slate-800">
+                    {builderState.top_shortform.drama_title && (
+                      <div className="text-xs font-bold text-amber-300">
+                        🎬 {builderState.top_shortform.drama_title}
+                      </div>
+                    )}
+                    {builderState.top_shortform.curiosity_line && (
+                      <div className="text-[11px] text-slate-300">
+                        {builderState.top_shortform.curiosity_line}
+                      </div>
+                    )}
+                    {builderState.top_shortform.video_url ? (
+                      <video
+                        src={builderState.top_shortform.video_url}
+                        poster={
+                          builderState.top_shortform.cdn_url ||
+                          builderState.top_shortform.gif_url ||
+                          undefined
+                        }
+                        controls
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                        className="w-full max-h-64 rounded-lg mx-auto bg-black"
+                      />
+                    ) : (
+                      <img
+                        src={
+                          builderState.top_shortform.cdn_url ||
+                          builderState.top_shortform.gif_url
+                        }
+                        alt="상세페이지 상단 드라마 숏폼"
+                        className="w-full max-h-64 object-contain rounded-lg mx-auto"
+                      />
+                    )}
+                  </div>
+                )}
+
               <div className="space-y-3 text-xs">
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
                   <div className="font-bold text-rose-800 mb-1">HOOK (0~3초)</div>

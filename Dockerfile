@@ -4,9 +4,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TZ=Asia/Seoul
 
-# Install Chromium + Korean Noto CJK fonts for crisp 860px SmartStore slice rendering
+# Install Chromium, ffmpeg, and Korean Noto CJK fonts for 860px slices & drama shortform encoding
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
+    ffmpeg \
     fonts-noto-cjk \
     fonts-nanum \
     libpq5 \

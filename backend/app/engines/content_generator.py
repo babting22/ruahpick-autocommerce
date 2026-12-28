@@ -498,6 +498,11 @@ def generate_and_save_content(
     existing = (
         db.query(ProductContent).filter(ProductContent.product_id == product.id).first()
     )
+    # Preserve existing top-of-detail-page drama shortform (including permanent Naver CDN URL)
+    if existing and isinstance(existing.builder_state, dict) and existing.builder_state.get("top_shortform"):
+        builder_state["top_shortform"] = existing.builder_state["top_shortform"]
+        detail_html = render_8section_detail_html(product, builder_state)
+
     if existing is None:
         content_row = ProductContent(
             product_id=product.id,

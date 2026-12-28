@@ -159,6 +159,15 @@ function rewriteContentAssets<T extends Record<string, any>>(content: T, liveBas
     cloned.builder_state = {
       ...cloned.builder_state,
       cutout_image: prefixAssetPath(cloned.builder_state.cutout_image || "", liveBase),
+      ...(cloned.builder_state.top_shortform
+        ? {
+            top_shortform: {
+              ...cloned.builder_state.top_shortform,
+              gif_url: prefixAssetPath(cloned.builder_state.top_shortform.gif_url || "", liveBase),
+              video_url: prefixAssetPath(cloned.builder_state.top_shortform.video_url || "", liveBase),
+            },
+          }
+        : {}),
       sections: nextSections,
     };
   }
@@ -278,12 +287,78 @@ export interface BuilderSectionMeta {
   photoRole: string;
 }
 
+export interface ApprovalJobItem {
+  id: string;
+  product_id: string | null;
+  product_name: string;
+  supplier_name: string;
+  supplier_product_code: string;
+  queue_position: number;
+  wait_order: number | null;
+  status:
+    | "QUEUED"
+    | "DETAIL_GENERATING"
+    | "SHORTFORM_GENERATING"
+    | "DETAIL_EMBEDDING"
+    | "PUBLISHING"
+    | "COMPLETED"
+    | "FAILED_HOLD";
+  current_step: string;
+  progress_pct: number;
+  shortform_status: "PENDING" | "GENERATING" | "COMPLETED" | "FAILED";
+  shortform_video_url: string | null;
+  shortform_gif_url: string | null;
+  shortform_cdn_url: string | null;
+  shortform_engine: string | null;
+  shortform_drama_scenario: {
+    drama_title?: string;
+    curiosity_line?: string;
+    hook_0_3s?: string;
+    body_3_12s?: string;
+    cta_12_15s?: string;
+    scenes?: Array<{
+      scene_no: number;
+      time_range: string;
+      korean_subtitle: string;
+      narration: string;
+    }>;
+  } | null;
+  naver_origin_product_no: string | null;
+  naver_category_id: string | null;
+  naver_category_name: string | null;
+  failure_stage: string | null;
+  failure_reason: string | null;
+  created_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ApprovalQueueSnapshot {
+  is_busy: boolean;
+  processing: ApprovalJobItem | null;
+  waiting: ApprovalJobItem[];
+  waiting_count: number;
+  held_failed: ApprovalJobItem[];
+  completed: ApprovalJobItem[];
+  by_product_id: Record<string, ApprovalJobItem>;
+}
+
 export interface BuilderState {
   version: string;
   tone: "brand" | "premium" | "deal";
   seo_title: string;
   hero_source_image?: string;
   cutout_image?: string;
+  top_shortform?: {
+    drama_title?: string;
+    curiosity_line?: string;
+    gif_url?: string;
+    video_url?: string;
+    cdn_url?: string;
+    engine?: string;
+    scenes?: Array<any>;
+  };
   insight: {
     sourceCount: number;
     certTitle: string;
@@ -600,6 +675,44 @@ export const api = {
     apiFetch<any>("/api/products/cleanup-non-active", {
       method: "POST",
     }),
+  getApprovalQueue: async (): Promise<ApprovalQueueSnapshot> => {
+    if (await shouldUseStaticSnapshot()) {
+      return {
+        is_busy: false,
+        processing: null,
+        waiting: [],
+        waiting_count: 0,
+        held_failed: [],
+        completed: [],
+        by_product_id: {},
+      };
+    }
+    return apiFetch<ApprovalQueueSnapshot>("/api/products/approval-queue");
+  },
+  approveAndPublishProduct: (productId: string, apiKey?: string) =>
+    apiFetch<{
+      already_queued: boolean;
+      job: ApprovalJobItem;
+      queue: ApprovalQueueSnapshot;
+    }>(`/api/products/${productId}/approve-and-publish`, {
+      method: "POST",
+      body: JSON.stringify(apiKey ? { api_key: apiKey } : {}),
+    }),
+  retryApprovalJob: (jobId: string, apiKey?: string) =>
+    apiFetch<{
+      retried: boolean;
+      job: ApprovalJobItem;
+      queue: ApprovalQueueSnapshot;
+    }>(`/api/products/approval-queue/${jobId}/retry`, {
+      method: "POST",
+      body: JSON.stringify(apiKey ? { api_key: apiKey } : {}),
+    }),
+  dismissApprovalJob: (jobId: string) =>
+    apiFetch<{ deleted: boolean; job_id: string }>(
+      `/api/products/approval-queue/${jobId}`,
+      { method: "DELETE" }
+    ),
+
   getSupplierCatalogSummary: async () => {
     if (await shouldUseStaticSnapshot()) {
       return { catalogs: [] as Array<{ supplier_name: string; item_count: number; updated_at: string | null }>, total_items: 0 };

@@ -59,6 +59,10 @@ class CatalogUploadRequest(BaseModel):
     content_base64: str = Field(..., min_length=4)
 
 
+class ApprovePublishRequest(BaseModel):
+    api_key: str | None = None
+
+
 def _serialize_product(p: Product) -> dict:
     return {
         "id": p.id,
@@ -292,6 +296,70 @@ def cleanup_non_active_products(db: Session = Depends(get_db)) -> dict:
     from app.engines.order_inventory_worker import expire_unapproved_midnight_products
 
     return expire_unapproved_midnight_products(db)
+
+
+@router.get("/approval-queue")
+def get_approval_queue(db: Session = Depends(get_db)) -> dict:
+    """Return live sequential FIFO approval queue: currently processing item, waiting order, held failures, completed."""
+    from app.engines.approval_queue import list_approval_queue_snapshot
+
+    return list_approval_queue_snapshot(db)
+
+
+@router.post("/{product_id}/approve-and-publish")
+def approve_and_enqueue_publish(
+    product_id: str,
+    body: ApprovePublishRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Enqueue approved product for sequential pipeline:
+    1. 8-section detail page -> 2. Drama shortform -> 3. Top shortform embed -> 4. SmartStore live.
+    """
+    from app.engines.approval_queue import enqueue_product_approval
+
+    try:
+        return enqueue_product_approval(
+            db=db,
+            product_id=product_id,
+            api_key=(body.api_key if body else None),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/approval-queue/{job_id}/retry")
+def retry_approval_queue_job(
+    job_id: str,
+    body: ApprovePublishRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Re-queue a FAILED_HOLD approval job at the end of the sequential FIFO queue."""
+    from app.engines.approval_queue import retry_failed_approval_job
+
+    try:
+        return retry_failed_approval_job(
+            db=db,
+            job_id=job_id,
+            api_key=(body.api_key if body else None),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.delete("/approval-queue/{job_id}")
+def dismiss_approval_queue_job(job_id: str, db: Session = Depends(get_db)) -> dict:
+    """Remove a completed or failed-hold record from the queue panel."""
+    from app.db.models import ApprovalPublishJob
+    from app.engines.approval_queue import PROCESSING_JOB_STATUSES
+
+    job = db.query(ApprovalPublishJob).filter(ApprovalPublishJob.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.status in PROCESSING_JOB_STATUSES:
+        raise HTTPException(status_code=400, detail="현재 처리 중인 작업은 삭제할 수 없습니다.")
+    db.delete(job)
+    db.commit()
+    return {"deleted": True, "job_id": job_id}
 
 
 @router.get("/catalog/summary")

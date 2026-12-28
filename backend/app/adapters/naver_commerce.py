@@ -433,44 +433,100 @@ class NaverCommerceClient:
         }
 
     def find_best_leaf_category(self, product_name: str, category_hint: str = "") -> dict[str, str]:
-        """Match the best Naver leafCategoryId from live /v1/categories."""
+        """Match the exact product-appropriate Naver leafCategoryId from live /v1/categories.
+
+        Enforces strict domain branch rules and blocks mismatched branches (e.g., 자동차용품,
+        반려동물, 카메라, 산업, 도서, 티켓) unless explicitly indicated by the product name.
+        """
         if NaverCommerceClient._category_cache is None:
             cats = self._request_json("GET", "/v1/categories", timeout=25)
             NaverCommerceClient._category_cache = [c for c in cats if isinstance(c, dict) and c.get("last")]
 
         leaf_cats = NaverCommerceClient._category_cache or []
+        name_lower = (product_name or "").lower()
         text = f"{product_name} {category_hint}".lower()
 
-        # High-precision keyword -> preferred leaf category name fragments
-        keyword_rules: list[tuple[list[str], list[str]]] = [
-            (["센서등", "센서야간등", "센서무드등", "인체감응"], ["센서등", "무드등", "단스탠드", "벽등"]),
-            (["무드등", "야간등", "수유등", "취침등"], ["무드등", "수유등", "단스탠드", "인테리어조명"]),
-            (["발매트", "욕실매트", "규조토"], ["발매트", "욕실매트"]),
-            (["담요", "블랭킷", "무릎담요"], ["담요", "무릎담요"]),
-            (["가습기"], ["초음파가습기", "미니가습기", "가습기"]),
-            (["텀블러", "보온병"], ["텀블러", "보온병"]),
-            (["발난로", "히터", "온풍기", "온열"], ["발난로", "전기히터", "온풍기"]),
-            (["수납함", "정리함", "우산꽂이"], ["수납함", "정리함", "우산꽂이"]),
-            (["청소기", "물걸레", "밀대"], ["물걸레청소기", "밀대", "청소기"]),
-            (["키링", "열쇠고리"], ["키링", "열쇠고리"]),
-            (["향수공병", "공병"], ["화장품소품", "뷰티소품", "기타생활잡화"]),
-            (["전구", "할로겐", "램프"], ["전구", "할로겐", "램프"]),
-            (["줄조명", "가랜드", "스트링"], ["LED모듈", "무드등", "인테리어조명"]),
+        is_auto_product = any(k in name_lower for k in ("차량용", "자동차", "카시트", "블랙박스", "와이퍼", "차량"))
+        is_pet_product = any(k in name_lower for k in ("강아지", "고양이", "반려동물", "애견", "애묘", "펫"))
+        is_golf_fishing = any(k in name_lower for k in ("골프", "낚시", "루어"))
+
+        def _is_forbidden_branch(whole: str) -> bool:
+            always_bad = ("도서", "티켓", "e쿠폰", "면세", "산업", "카메라", "오토바이", "악기", "명품")
+            if any(b in whole for b in always_bad):
+                return True
+            if not is_auto_product and any(b in whole for b in ("자동차용품", "자동차", "튜닝", "차량용")):
+                return True
+            if not is_pet_product and "반려동물" in whole:
+                return True
+            if not is_golf_fishing and any(b in whole for b in ("골프", "낚시")):
+                return True
+            return False
+
+        # (triggers_in_product_name, target_leaf_names, preferred_whole_branch_prefixes)
+        # Ordered from MOST SPECIFIC product nouns first so compound names like
+        # "USB 무드등 가습기" match 가습기 (not 무드등) and "속옷 양말 집게형 건조대" matches 세탁용품!
+        keyword_rules: list[tuple[list[str], list[str], list[str]]] = [
+            (["다이어리속지", "6공속지", "바인더속지", "속지"], ["속지", "다이어리", "바인더", "노트"], ["문구/사무용품"]),
+            (["탁상달력", "벽걸이달력", "달력", "캘린더"], ["탁상달력", "벽걸이달력", "달력", "캘린더"], ["문구/사무용품"]),
+            (["다이어리", "플래너", "스케줄러", "가계부"], ["다이어리", "플래너", "스케줄러", "가계부", "노트"], ["문구/사무용품"]),
+            (["독서대", "책거치대"], ["독서대"], ["문구/사무용품"]),
+            (["빨래건조대", "빨래걸이", "집게건조대", "속옷건조대", "양말건조대", "집게형 건조대"], ["건조대", "빨래건조대", "빨래집게", "세탁용품", "옷걸이"], ["세탁용품", "생활용품"]),
+            (["세탁망", "빨래바구니", "빨래집게", "건조볼"], ["세탁망", "빨래바구니", "빨래집게"], ["세탁용품"]),
+            (["옷걸이"], ["옷걸이", "바지걸이"], ["세탁용품", "수납/정리용품", "생활용품"]),
+            (["행거"], ["행거", "스탠드행거", "이동식행거", "옷걸이"], ["수납가구", "세탁용품", "수납/정리용품"]),
+            (["가습기"], ["초음파가습기", "미니가습기", "복합식가습기", "가습기"], ["계절가전", "가습기"]),
+            (["에어프라이어"], ["에어프라이어"], ["주방가전", "디지털/가전"]),
+            (["멀티탭"], ["멀티탭"], ["디지털/가전", "생활/건강"]),
+            (["보온도시락", "도시락통", "도시락"], ["보온도시락", "도시락통", "도시락"], ["주방용품"]),
+            (["텀블러", "보온병", "보냉병"], ["텀블러", "보온병"], ["주방용품"]),
+            (["식기건조대", "주방정리"], ["식기건조대", "싱크대선반", "주방정리용품"], ["주방용품"]),
+            (["넥워머", "바라클라바", "방한마스크", "목토시", "목도리"], ["넥워머", "바라클라바", "방한마스크", "목도리", "방한용품"], ["패션잡화", "스포츠/레저"]),
+            (["아이젠"], ["아이젠"], ["등산", "스포츠/레저"]),
+            (["백팩", "배낭"], ["백팩", "노트북백팩", "배낭"], ["패션잡화", "스포츠/레저"]),
+            (["핫팩", "손난로"], ["핫팩", "손난로"], ["생활용품", "생활/건강"]),
+            (["난방텐트", "방한텐트"], ["난방텐트", "방한텐트", "모기장"], ["가구/인테리어", "생활/건강"]),
+            (["금고", "미니금고", "현금함"], ["금고", "현금함"], ["문구/사무용품", "생활용품", "생활/건강"]),
+            (["라디오"], ["라디오", "휴대용라디오"], ["음향가전", "디지털/가전"]),
+            (["파티션"], ["파티션", "책상파티션"], ["서재/사무용가구", "가구/인테리어"]),
+            (["수납장", "서랍장", "리빙박스", "수납함", "정리함", "우산꽂이"], ["수납장", "서랍장", "수납함", "리빙박스", "정리함", "우산꽂이"], ["수납가구", "수납/정리용품", "생활/건강", "가구/인테리어"]),
+            (["발매트", "욕실매트", "규조토"], ["발매트", "욕실매트"], ["욕실용품", "가구/인테리어", "생활/건강"]),
+            (["담요", "블랭킷", "무릎담요"], ["담요", "무릎담요"], ["침구단품", "가구/인테리어"]),
+            (["발난로", "히터", "온풍기", "온열"], ["발난로", "전기히터", "온풍기"], ["계절가전", "디지털/가전"]),
+            (["청소기", "물걸레", "밀대"], ["물걸레청소기", "밀대", "무선청소기", "청소기"], ["생활가전", "청소용품", "생활/건강"]),
+            (["센서등", "센서야간등", "센서무드등", "인체감응"], ["센서등", "무드등", "단스탠드", "벽등"], ["인테리어조명", "조명", "가구/인테리어"]),
+            (["무드등", "야간등", "수유등", "취침등"], ["무드등", "수유등", "단스탠드"], ["인테리어조명", "조명", "가구/인테리어"]),
+            (["전구", "할로겐", "램프"], ["전구", "할로겐램프", "LED전구", "램프"], ["조명", "가구/인테리어"]),
+            (["키링", "열쇠고리"], ["키링", "열쇠고리"], ["패션잡화"]),
+            (["향수공병", "공병"], ["향수공병", "화장품공병", "화장품소품", "뷰티소품"], ["화장품/미용", "생활/건강"]),
+            (["줄조명", "가랜드", "스트링"], ["LED모듈", "무드등", "인테리어조명"], ["가구/인테리어"]),
         ]
 
-        for triggers, targets in keyword_rules:
-            if any(t in text for t in triggers):
-                for target in targets:
-                    for cat in leaf_cats:
-                        cname = str(cat.get("name") or "")
-                        whole = str(cat.get("wholeCategoryName") or "")
-                        if target == cname or target in cname:
-                            # Prefer 가구/인테리어 or 생활/건강 over automotive/camera lighting
-                            if any(bad in whole for bad in ["카메라", "자동차", "튜닝", "산업"]):
+        # Match rules against product_name FIRST (higher precision), then combined text
+        for search_scope in (name_lower, text):
+            for triggers, targets, pref_branches in keyword_rules:
+                if any(t in search_scope for t in triggers):
+                    # Pass 1: exact leaf name inside preferred branch
+                    for target in targets:
+                        for cat in leaf_cats:
+                            cname = str(cat.get("name") or "")
+                            whole = str(cat.get("wholeCategoryName") or "")
+                            if _is_forbidden_branch(whole):
                                 continue
-                            return {"id": str(cat["id"]), "wholeCategoryName": whole}
+                            if (target == cname or target in cname) and (
+                                not pref_branches or any(pb in whole for pb in pref_branches)
+                            ):
+                                return {"id": str(cat["id"]), "wholeCategoryName": whole}
+                    # Pass 2: leaf name anywhere outside forbidden branches
+                    for target in targets:
+                        for cat in leaf_cats:
+                            cname = str(cat.get("name") or "")
+                            whole = str(cat.get("wholeCategoryName") or "")
+                            if _is_forbidden_branch(whole):
+                                continue
+                            if target == cname or target in cname:
+                                return {"id": str(cat["id"]), "wholeCategoryName": whole}
 
-        # General token overlap fallback
+        # General token overlap fallback (strictly excluding forbidden branches)
         tokens = [
             tok for tok in re.sub(r"[^\w\s가-힣]", " ", product_name).split()
             if len(tok) >= 2
@@ -480,7 +536,7 @@ class NaverCommerceClient:
         for cat in leaf_cats:
             whole = str(cat.get("wholeCategoryName") or "")
             cname = str(cat.get("name") or "")
-            if any(bad in whole for bad in ["도서", "티켓", "e쿠폰", "면세"]):
+            if _is_forbidden_branch(whole):
                 continue
             score = sum(3 if tok in cname else (1 if tok in whole else 0) for tok in tokens)
             if score > best_score:
@@ -493,10 +549,10 @@ class NaverCommerceClient:
                 "wholeCategoryName": str(best_cat.get("wholeCategoryName") or ""),
             }
 
-        # Safe fallback: 생활/건강>생활용품>기타생활잡화 or first 인테리어소품
+        # Safe fallback: 생활/건강>생활용품>기타생활잡화
         fallback = next(
-            (c for c in leaf_cats if "생활잡화" in str(c.get("wholeCategoryName") or "")),
-            leaf_cats[0],
+            (c for c in leaf_cats if "생활잡화" in str(c.get("wholeCategoryName") or "") and not _is_forbidden_branch(str(c.get("wholeCategoryName") or ""))),
+            next((c for c in leaf_cats if not _is_forbidden_branch(str(c.get("wholeCategoryName") or ""))), leaf_cats[0]),
         )
         return {
             "id": str(fallback["id"]),
@@ -642,10 +698,41 @@ class NaverCommerceClient:
         rep_cdn_url = gallery_cdn_urls[0]
         optional_images = [{"url": u} for u in gallery_cdn_urls[1:5]]
 
+        # 2.5 Upload Top-of-Detail-Page Drama Shortform animated GIF directly to Naver Shopping CDN
+        #     so it stays permanently at the very top of SmartStore detailContent even if the product
+        #     disappears from the dashboard list.
+        shortform_cdn_url = ""
+        top_sf = (content.builder_state or {}).get("top_shortform") if isinstance(content.builder_state, dict) else None
+        existing_sf_cdn = (
+            str((top_sf or {}).get("cdn_url") or "").strip()
+            or str((product.specs or {}).get("상단숏폼CDN") or "").strip()
+        )
+        if existing_sf_cdn and ("pstatic.net" in existing_sf_cdn or "naver.net" in existing_sf_cdn):
+            shortform_cdn_url = existing_sf_cdn
+        elif isinstance(top_sf, dict):
+            sf_source = (top_sf.get("gif_local_path") or top_sf.get("gif_url") or "").strip()
+            sf_bytes = _load_image_bytes(sf_source) if sf_source else None
+            if sf_bytes:
+                sf_uploaded = self.upload_images([("drama_shortform_top.gif", sf_bytes, "image/gif")])
+                if sf_uploaded:
+                    shortform_cdn_url = sf_uploaded[0]
+
         # 3. Render detail page as crisp 860px seamless 통이미지 slices (fallback to rewritten HTML)
         used_render_mode = "html_fallback"
         slice_cdn_urls: list[str] = []
         rewritten_html = detail_html
+
+        # Strip static section-0-shortform block before rendering JPEG slices when animated GIF is prepended
+        html_for_slices = (
+            re.sub(
+                r'<section[^>]+id="section-0-shortform"[^>]*>.*?</section>',
+                "",
+                raw_full_html,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            if shortform_cdn_url
+            else raw_full_html
+        )
 
         if render_mode == "full_image":
             from app.engines.pillow_detail_renderer import render_builder_state_to_860_slices_pillow
@@ -657,7 +744,7 @@ class NaverCommerceClient:
                     product, content.builder_state, slice_max_height=1900
                 )
             else:
-                slices = render_detail_html_to_860_slices(raw_full_html, target_width=860, slice_height=1800)
+                slices = render_detail_html_to_860_slices(html_for_slices, target_width=860, slice_height=1800)
                 if not slices:
                     slices = render_builder_state_to_860_slices_pillow(
                         product, content.builder_state, slice_max_height=1900
@@ -666,6 +753,12 @@ class NaverCommerceClient:
                 slice_cdn_urls = self.upload_images(slices)
                 if slice_cdn_urls:
                     used_render_mode = "860px_slice_images"
+                    top_sf_tag = (
+                        f'<img src="{shortform_cdn_url}" alt="{_clean_smartstore_title(product.product_name)} 실사용 드라마 숏폼" '
+                        f'style="display:block;width:100%;max-width:860px;height:auto;margin:0 auto;padding:0;border:0;" />\n'
+                        if shortform_cdn_url
+                        else ""
+                    )
                     img_tags = "\n".join(
                         f'<img src="{u}" alt="{_clean_smartstore_title(product.product_name)} 상세페이지 {i + 1}" '
                         f'style="display:block;width:100%;max-width:860px;height:auto;margin:0 auto;padding:0;border:0;" />'
@@ -674,7 +767,7 @@ class NaverCommerceClient:
                     rewritten_html = (
                         '<div style="text-align:center;margin:0 auto;padding:0;'
                         'max-width:860px;font-size:0;line-height:0;">\n'
-                        f"{img_tags}\n"
+                        f"{top_sf_tag}{img_tags}\n"
                         "</div>"
                     )
 
@@ -694,8 +787,16 @@ class NaverCommerceClient:
                 for orig_src, cdn_url in zip(fallback_srcs, fb_urls):
                     rewritten_html = rewritten_html.replace(f'src="{orig_src}"', f'src="{cdn_url}"')
                 slice_cdn_urls = fb_urls
+            if shortform_cdn_url and shortform_cdn_url not in rewritten_html:
+                rewritten_html = (
+                    f'<div style="text-align:center;margin:0 auto 12px;max-width:860px;">'
+                    f'<img src="{shortform_cdn_url}" alt="{_clean_smartstore_title(product.product_name)} 실사용 드라마 숏폼" '
+                    f'style="display:block;width:100%;max-width:860px;height:auto;margin:0 auto;border:0;" />'
+                    f"</div>\n"
+                    + rewritten_html
+                )
 
-        total_uploaded_images = len(gallery_cdn_urls) + len(slice_cdn_urls)
+        total_uploaded_images = len(gallery_cdn_urls) + len(slice_cdn_urls) + (1 if shortform_cdn_url else 0)
 
         # 3. Lead with the LOW single-item price (낱개 가격 우선 노출 -> 클릭률 극대화)
         #    and offer 1+1 bundle via BOTH:
@@ -877,6 +978,7 @@ class NaverCommerceClient:
             "multi_purchase_discount": bundle_discount,
             "uploaded_images_count": total_uploaded_images,
             "representative_cdn_url": rep_cdn_url,
+            "shortform_cdn_url": shortform_cdn_url or None,
             "shipping_address": addr["shippingAddressName"],
             "return_address": addr["returnAddressName"],
             "seller_center_url": f"https://sell.smartstore.naver.com/#/products/edit/{origin_no}" if origin_no else None,

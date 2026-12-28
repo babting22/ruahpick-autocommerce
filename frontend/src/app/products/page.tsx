@@ -1,20 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Calculator,
   CheckCircle2,
   Clock,
+  Film,
+  Loader2,
   PauseCircle,
   Play,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
-import { api, formatKRW, ProductItem, SourcingScheduleStatus } from "@/lib/api";
+import {
+  api,
+  ApprovalJobItem,
+  ApprovalQueueSnapshot,
+  formatKRW,
+  ProductItem,
+  SourcingScheduleStatus,
+} from "@/lib/api";
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<ProductItem[]>([]);
@@ -30,6 +41,10 @@ export default function ProductsPage() {
   const [catalogSupplier, setCatalogSupplier] = useState("도매토피아");
   const [uploadingCatalog, setUploadingCatalog] = useState(false);
   const [catalogNotice, setCatalogNotice] = useState<string | null>(null);
+  const [approvalQueue, setApprovalQueue] = useState<ApprovalQueueSnapshot | null>(null);
+  const [enqueuingId, setEnqueuingId] = useState<string | null>(null);
+  const prevBusyRef = useRef<boolean>(false);
+  const prevCompletedCountRef = useRef<number>(0);
 
   // Real-time Dynamic Pricing Simulator state
   const [supplyPrice, setSupplyPrice] = useState(11500);
@@ -73,11 +88,78 @@ export default function ProductsPage() {
     }
   }, []);
 
+  const loadApprovalQueue = useCallback(async () => {
+    try {
+      const q = await api.getApprovalQueue();
+      setApprovalQueue(q);
+      const completedCount = q.completed?.length || 0;
+      if (
+        (prevBusyRef.current && !q.is_busy) ||
+        completedCount > prevCompletedCountRef.current
+      ) {
+        await loadProducts();
+      }
+      prevBusyRef.current = q.is_busy;
+      prevCompletedCountRef.current = completedCount;
+    } catch {
+      // ignore if offline
+    }
+  }, [loadProducts]);
+
   useEffect(() => {
     loadProducts();
     loadScheduleStatus();
     loadCatalogs();
-  }, [loadProducts, loadScheduleStatus, loadCatalogs]);
+    loadApprovalQueue();
+  }, [loadProducts, loadScheduleStatus, loadCatalogs, loadApprovalQueue]);
+
+  useEffect(() => {
+    if (!approvalQueue?.is_busy) return;
+    const timer = setInterval(() => {
+      loadApprovalQueue();
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [approvalQueue?.is_busy, loadApprovalQueue]);
+
+  const getStoredAiKey = () => {
+    if (typeof window === "undefined") return undefined;
+    const v = window.localStorage.getItem("acs_gemini_key") || "";
+    return v.trim() || undefined;
+  };
+
+  const handleApproveAndPublish = async (product: ProductItem) => {
+    setActionError(null);
+    setEnqueuingId(product.id);
+    try {
+      const res = await api.approveAndPublishProduct(product.id, getStoredAiKey());
+      setApprovalQueue(res.queue);
+      prevBusyRef.current = res.queue.is_busy;
+    } catch (err: any) {
+      setActionError(err?.message || "승인 대기열 등록 중 오류가 발생했습니다.");
+    } finally {
+      setEnqueuingId(null);
+    }
+  };
+
+  const handleRetryApprovalJob = async (job: ApprovalJobItem) => {
+    setActionError(null);
+    try {
+      const res = await api.retryApprovalJob(job.id, getStoredAiKey());
+      setApprovalQueue(res.queue);
+      prevBusyRef.current = res.queue.is_busy;
+    } catch (err: any) {
+      setActionError(err?.message || "승인 작업 재시도 중 오류가 발생했습니다.");
+    }
+  };
+
+  const handleDismissApprovalJob = async (jobId: string) => {
+    try {
+      await api.dismissApprovalJob(jobId);
+      await loadApprovalQueue();
+    } catch (err: any) {
+      setActionError(err?.message || "대기열 항목 삭제 중 오류가 발생했습니다.");
+    }
+  };
 
   const handleUploadCatalogFile = async (file: File | null) => {
     if (!file) return;
@@ -593,6 +675,221 @@ export default function ProductsPage() {
         )}
       </div>
 
+      {/* Sequential FIFO Approval -> Detail Page -> Drama Shortform -> SmartStore Live Queue Panel */}
+      {approvalQueue &&
+        (approvalQueue.processing ||
+          approvalQueue.waiting.length > 0 ||
+          approvalQueue.held_failed.length > 0 ||
+          approvalQueue.completed.length > 0) && (
+          <div className="bg-white rounded-2xl border-2 border-indigo-200 shadow-sm p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Film className="w-5 h-5 text-indigo-600" />
+                <div>
+                  <h2 className="font-bold text-base text-slate-900">
+                    승인 원스톱 자동 라이브 대기열 (순차 1건씩 처리)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    상세페이지 생성 → 드라마 숏폼 생성 → 상단 숏폼 결합 → 스마트스토어 라이브 (숏폼 실패 시 라이브 보류)
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 font-bold border border-indigo-200">
+                  처리 중 {approvalQueue.processing ? 1 : 0} · 대기 {approvalQueue.waiting_count}건
+                </span>
+                <button
+                  onClick={loadApprovalQueue}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${approvalQueue.is_busy ? "animate-spin" : ""}`} />
+                  새로고침
+                </button>
+              </div>
+            </div>
+
+            {/* Currently Processing Item */}
+            {approvalQueue.processing && (
+              <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />
+                    <span className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[11px] font-bold">
+                      현재 처리 중
+                    </span>
+                    <span className="font-bold text-sm text-slate-900">
+                      {approvalQueue.processing.product_name}
+                    </span>
+                  </div>
+                  <span className="text-xs font-bold text-indigo-700">
+                    {approvalQueue.processing.progress_pct}% · {approvalQueue.processing.current_step}
+                  </span>
+                </div>
+
+                {/* 4-Step Progress Bar */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  {[
+                    { key: "DETAIL_GENERATING", num: 1, label: "1. 8섹션 상세페이지" },
+                    { key: "SHORTFORM_GENERATING", num: 2, label: "2. 드라마 숏폼 생성" },
+                    { key: "DETAIL_EMBEDDING", num: 3, label: "3. 상단 숏폼 결합" },
+                    { key: "PUBLISHING", num: 4, label: "4. 스마트스토어 라이브" },
+                  ].map((st) => {
+                    const orderMap: Record<string, number> = {
+                      QUEUED: 0,
+                      DETAIL_GENERATING: 1,
+                      SHORTFORM_GENERATING: 2,
+                      DETAIL_EMBEDDING: 3,
+                      PUBLISHING: 4,
+                      COMPLETED: 5,
+                    };
+                    const curIdx = orderMap[approvalQueue.processing?.status || "QUEUED"] ?? 0;
+                    const done = curIdx > st.num;
+                    const active = curIdx === st.num;
+                    return (
+                      <div
+                        key={st.key}
+                        className={`px-2.5 py-2 rounded-lg border font-semibold flex items-center gap-1.5 ${
+                          done
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                            : active
+                              ? "bg-white border-indigo-400 text-indigo-800 shadow-xs"
+                              : "bg-slate-50 border-slate-200 text-slate-400"
+                        }`}
+                      >
+                        {done ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        ) : active ? (
+                          <Loader2 className="w-3.5 h-3.5 text-indigo-600 animate-spin shrink-0" />
+                        ) : (
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">{st.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* FIFO Waiting List */}
+            {approvalQueue.waiting.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-slate-700">
+                  승인 대기 순서 ({approvalQueue.waiting.length}건 · 앞 상품 라이브 완료 후 순차 시작)
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {approvalQueue.waiting.map((w) => (
+                    <div
+                      key={w.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-white text-[11px] font-bold shrink-0">
+                          대기 {w.wait_order}번
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate">
+                          {w.product_name}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 shrink-0">순차 대기</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Held / Failed Items (Shortform failed -> Live strictly held) */}
+            {approvalQueue.held_failed.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-rose-700 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4" />
+                  <span>라이브 보류 항목 ({approvalQueue.held_failed.length}건 · 숏폼/단계 실패로 스마트스토어 미등록)</span>
+                </div>
+                {approvalQueue.held_failed.map((f) => (
+                  <div
+                    key={f.id}
+                    className="rounded-xl bg-rose-50 border border-rose-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
+                          라이브 보류 ({f.failure_stage === "SHORTFORM" ? "숏폼 생성 실패" : f.failure_stage || "오류"})
+                        </span>
+                        <span className="font-bold text-slate-900">{f.product_name}</span>
+                      </div>
+                      <div className="text-rose-800 leading-relaxed">
+                        사유: {f.failure_reason || "알 수 없는 오류"}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleRetryApprovalJob(f)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        재시도
+                      </button>
+                      <button
+                        onClick={() => handleDismissApprovalJob(f.id)}
+                        title="보류 알림 닫기"
+                        className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-100"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Recently Completed Live Items */}
+            {approvalQueue.completed.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-emerald-700">
+                  최근 원스톱 라이브 완료 ({approvalQueue.completed.length}건)
+                </div>
+                <div className="space-y-1.5">
+                  {approvalQueue.completed.slice(0, 5).map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span className="font-bold text-slate-900 truncate max-w-xs">
+                          {c.product_name}
+                        </span>
+                        {c.naver_origin_product_no && (
+                          <span className="px-2 py-0.5 rounded bg-[#03C75A]/15 text-[#028a3d] font-bold text-[10px]">
+                            스마트스토어 #{c.naver_origin_product_no}
+                          </span>
+                        )}
+                        {c.naver_category_name && (
+                          <span className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-slate-600 text-[10px]">
+                            {c.naver_category_name}
+                          </span>
+                        )}
+                        {c.shortform_cdn_url && (
+                          <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold text-[10px]">
+                            상단 숏폼 영구 CDN 반영됨
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => handleDismissApprovalJob(c.id)}
+                        className="text-slate-400 hover:text-slate-600"
+                        title="완료 기록 닫기"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
       {/* Master Product Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -720,22 +1017,63 @@ export default function ProductsPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          {p.status !== "ACTIVE" && (
-                            <button
-                              onClick={() => handleStatusChange(p.id, "ACTIVE")}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 inline-flex items-center gap-1"
-                            >
-                              <Play className="w-3 h-3" /> 승인
-                            </button>
-                          )}
-                          {p.status === "ACTIVE" && (
-                            <button
-                              onClick={() => handleStatusChange(p.id, "HALTED")}
-                              className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-semibold hover:bg-slate-300 inline-flex items-center gap-1"
-                            >
-                              <PauseCircle className="w-3 h-3" /> 중지
-                            </button>
-                          )}
+                          {(() => {
+                            const rowJob = approvalQueue?.by_product_id?.[p.id];
+                            if (
+                              rowJob &&
+                              [
+                                "DETAIL_GENERATING",
+                                "SHORTFORM_GENERATING",
+                                "DETAIL_EMBEDDING",
+                                "PUBLISHING",
+                              ].includes(rowJob.status)
+                            ) {
+                              return (
+                                <span className="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-800 font-bold inline-flex items-center gap-1">
+                                  <Loader2 className="w-3 h-3 animate-spin" /> 처리 중 ({rowJob.progress_pct}%)
+                                </span>
+                              );
+                            }
+                            if (rowJob && rowJob.status === "QUEUED") {
+                              return (
+                                <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-white font-bold inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3" /> 대기 {rowJob.wait_order ?? ""}번
+                                </span>
+                              );
+                            }
+                            if (rowJob && rowJob.status === "FAILED_HOLD" && p.status !== "ACTIVE") {
+                              return (
+                                <button
+                                  onClick={() => handleRetryApprovalJob(rowJob)}
+                                  title={rowJob.failure_reason || "실패 사유 확인 후 재시도"}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 inline-flex items-center gap-1"
+                                >
+                                  <RotateCcw className="w-3 h-3" /> 보류·재시도
+                                </button>
+                              );
+                            }
+                            if (p.status !== "ACTIVE") {
+                              return (
+                                <button
+                                  onClick={() => handleApproveAndPublish(p)}
+                                  disabled={enqueuingId === p.id}
+                                  title="상세페이지 + 드라마 숏폼 생성 후 스마트스토어 순차 라이브"
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center gap-1"
+                                >
+                                  <Play className="w-3 h-3" />{" "}
+                                  {enqueuingId === p.id ? "등록 중..." : "승인"}
+                                </button>
+                              );
+                            }
+                            return (
+                              <button
+                                onClick={() => handleStatusChange(p.id, "HALTED")}
+                                className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-semibold hover:bg-slate-300 inline-flex items-center gap-1"
+                              >
+                                <PauseCircle className="w-3 h-3" /> 중지
+                              </button>
+                            );
+                          })()}
                           <button
                             onClick={() => handleSimulateCostSpike(p)}
                             title="공급가 25% 인상 시뮬레이션 (역마진 방어 락 테스트)"

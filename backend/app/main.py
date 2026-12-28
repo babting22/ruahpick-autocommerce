@@ -19,6 +19,9 @@ from app.routers import contents, cs, dashboard, orders, products
 async def lifespan(_app: FastAPI):
     init_db()
     scheduler = start_scheduler()
+    from app.engines.approval_queue import recover_interrupted_jobs_and_start_worker
+
+    recover_interrupted_jobs_and_start_worker()
     try:
         yield
     finally:

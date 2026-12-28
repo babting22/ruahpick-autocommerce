@@ -210,3 +210,47 @@ class SupplierCatalogItem(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
+
+
+class ApprovalPublishJob(Base):
+    """Sequential FIFO approval pipeline job:
+    1. Detail page generation (8-section)
+    2. Drama-style shortform video/GIF generation (reflecting real product image/packaging)
+    3. Top-of-detail-page shortform embedding
+    4. Naver SmartStore live publish (ONLY if both detail page & shortform succeeded)
+    """
+
+    __tablename__ = "approval_publish_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    product_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    product_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    supplier_name: Mapped[str] = mapped_column(String(50), nullable=False, default="")
+    supplier_product_code: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    queue_position: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="QUEUED", index=True
+    )  # QUEUED, DETAIL_GENERATING, SHORTFORM_GENERATING, DETAIL_EMBEDDING, PUBLISHING, COMPLETED, FAILED_HOLD
+    current_step: Mapped[str] = mapped_column(String(120), nullable=False, default="승인 대기열 등록됨")
+    progress_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    shortform_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="PENDING"
+    )  # PENDING, GENERATING, COMPLETED, FAILED
+    shortform_video_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shortform_gif_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shortform_cdn_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shortform_engine: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    shortform_drama_scenario: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    naver_origin_product_no: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    naver_category_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    naver_category_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    failure_stage: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )

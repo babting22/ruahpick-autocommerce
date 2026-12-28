@@ -1771,6 +1771,38 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
         )
 
     blocks: list[str] = []
+
+    # Top-of-detail-page Drama Shortform banner (persists permanently via Naver CDN URL even if product leaves list)
+    top_sf = builder_state.get("top_shortform")
+    if isinstance(top_sf, dict):
+        sf_cdn = (top_sf.get("cdn_url") or "").strip()
+        sf_gif = (top_sf.get("gif_url") or "").strip()
+        sf_video = (top_sf.get("video_url") or "").strip()
+        sf_title = (top_sf.get("drama_title") or "일상 속 실제 사용 숏폼").strip()
+        sf_hook = (top_sf.get("curiosity_line") or "").strip()
+        primary_img = sf_cdn or sf_gif
+        if primary_img or sf_video:
+            media_tag = (
+                f'<img src="{_esc(primary_img)}" alt="{_esc(seo_title)} 드라마 숏폼" '
+                f'style="display:block;width:100%;max-width:860px;height:auto;margin:0 auto;border-radius:14px;" />'
+                if primary_img
+                else (
+                    f'<video src="{_esc(sf_video)}" autoplay muted loop playsinline controls '
+                    f'style="display:block;width:100%;max-width:480px;margin:0 auto;border-radius:14px;"></video>'
+                )
+            )
+            blocks.append(
+                f"""
+    <section id="section-0-shortform" class="acs8-shortform-top" data-module="drama-shortform" style="background:#0b1120;padding:28px 24px 30px;text-align:center;">
+      <div style="display:inline-block;font-size:11px;font-weight:800;letter-spacing:0.14em;color:#fbbf24;background:rgba(251,191,36,0.14);border:1px solid rgba(251,191,36,0.35);padding:5px 14px;border-radius:999px;margin-bottom:12px;">SHORTFORM STORY · 실사용 드라마</div>
+      <div style="font-size:20px;font-weight:800;color:#ffffff;line-height:1.4;margin-bottom:6px;">{_esc(sf_title)}</div>
+      {f'<div style="font-size:14px;color:#cbd5e1;margin-bottom:18px;">{_esc(sf_hook)}</div>' if sf_hook else '<div style="height:12px;"></div>'}
+      <div style="max-width:640px;margin:0 auto;overflow:hidden;border-radius:16px;box-shadow:0 16px 40px rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.12);">
+        {media_tag}
+      </div>
+    </section>"""
+            )
+
     for key in order:
         b = sections.get(key)
         if not isinstance(b, dict) or not b.get("enabled", True):
@@ -1779,7 +1811,7 @@ def render_8section_detail_html(product: Product, builder_state: dict[str, Any])
         if key == "hero":
             kc_pill = (
                 f'<span class="acs8-pill">KC 안전인증 ({_esc(product.kc_cert_number)})</span>'
-                if product.kc_cert_number
+                if _has_real_kc_cert(product.kc_cert_number)
                 else ""
             )
             md_comment = (b.get("mdComment") or "").strip()

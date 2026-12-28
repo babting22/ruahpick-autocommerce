@@ -606,6 +606,8 @@ class CatalogSupplierAdapter(BaseSupplierAdapter):
             raw_text = re.sub(r"<[^>]+>", " ", contents)
             raw_text = re.sub(r"\s+", " ", raw_text).strip()
             return {"contents": contents, "image_urls": norm_imgs, "raw_text": raw_text}
+        except Exception:
+            return {"contents": "", "image_urls": [], "raw_text": ""}
         finally:
             db.close()
 
