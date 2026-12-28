@@ -243,3 +243,45 @@ class TestContentGeneratorPhase2:
         assert "벽에 못을 박지" not in dumped_hum
         assert "KC-SUPPLY-CERTIFIED" not in dumped_hum
         db.close()
+
+    def test_naver_thumbnail_full_bleed_square_and_duplicate_guard(self, monkeypatch):
+        """레터박스 흰 여백이 있는 썸네일이 정확히 1000x1000 꽉 찬 정사각형으로 변환되고 중복 등록을 차단하는지 검증."""
+        from PIL import Image
+        from app.adapters.naver_commerce import NaverCommerceClient, _prepare_naver_image_bytes
+
+        # 1) Create a 1000x1000 image with 180px white letterbox bars top & bottom (dark subject inside)
+        canvas = Image.new("RGB", (1000, 1000), (255, 255, 255))
+        subject = Image.new("RGB", (1000, 640), (60, 80, 110))
+        canvas.paste(subject, (0, 180))
+        buf = BytesIO()
+        canvas.save(buf, format="JPEG", quality=95)
+
+        out_bytes, mime = _prepare_naver_image_bytes(buf.getvalue(), ensure_square_min=1000)
+        assert mime == "image/jpeg"
+        out_img = Image.open(BytesIO(out_bytes))
+        assert out_img.size == (1000, 1000)
+        # Top and bottom edges must now be full-bleed subject color, NOT white letterbox bars
+        top_px = out_img.getpixel((500, 10))
+        bot_px = out_img.getpixel((500, 990))
+        assert top_px[0] < 120 and bot_px[0] < 120
+
+        # 2) Duplicate-registration guard matches sellerManagementCode or normalized title
+        client = NaverCommerceClient(client_id="dummy", client_secret="$2a$10$dummy")
+        fake_search = {
+            "contents": [
+                {
+                    "originProductNo": 13911172747,
+                    "channelProducts": [
+                        {
+                            "sellerManagementCode": "DOME-66177151",
+                            "modelName": "DOME-66177151",
+                            "name": "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기",
+                        }
+                    ],
+                }
+            ]
+        }
+        monkeypatch.setattr(client, "_request_json", lambda method, path, payload=None, timeout=20: fake_search)
+        assert client.find_existing_origin_product_no("DOME-66177151", "아무 제목") == 13911172747
+        assert client.find_existing_origin_product_no("OTHER-999", "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기") == 13911172747
+        assert client.find_existing_origin_product_no("OTHER-999", "완전히 새로운 무선 청소기") is None

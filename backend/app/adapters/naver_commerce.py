@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import bcrypt
-from PIL import Image
+from PIL import Image, ImageOps
 
 from app.config import WORKSPACE_ROOT, get_settings
 from app.db.models import Product, ProductContent
@@ -53,21 +53,53 @@ def _multipart_encode(files: list[tuple[str, str, bytes, str]]) -> tuple[bytes, 
     return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
 
+def _trim_white_letterbox_bars(img: Image.Image) -> Image.Image:
+    """Trim uniform white/near-white top/bottom or left/right padding strips before 1:1 full-bleed fit."""
+    import numpy as np
+
+    rgb = img.convert("RGB")
+    arr = np.array(rgb)
+    h, w, _ = arr.shape
+    if h < 60 or w < 60:
+        return rgb
+
+    is_white = (arr[:, :, 0] > 246) & (arr[:, :, 1] > 246) & (arr[:, :, 2] > 246)
+    row_white_ratio = np.mean(is_white, axis=1)
+    col_white_ratio = np.mean(is_white, axis=0)
+
+    top, bottom = 0, h - 1
+    max_y = int(h * 0.35)
+    while top < max_y and row_white_ratio[top] > 0.96:
+        top += 1
+    while bottom > h - 1 - max_y and row_white_ratio[bottom] > 0.96:
+        bottom -= 1
+
+    left, right = 0, w - 1
+    max_x = int(w * 0.35)
+    while left < max_x and col_white_ratio[left] > 0.96:
+        left += 1
+    while right > w - 1 - max_x and col_white_ratio[right] > 0.96:
+        right -= 1
+
+    if bottom - top > h * 0.45 and right - left > w * 0.45:
+        if top > 4 or (h - 1 - bottom) > 4 or left > 4 or (w - 1 - right) > 4:
+            return rgb.crop((left, top, right + 1, bottom + 1))
+    return rgb
+
+
 def _prepare_naver_image_bytes(raw_bytes: bytes, ensure_square_min: int = 0) -> tuple[bytes, str]:
-    """Normalize image to crisp RGB JPEG compatible with Naver Commerce CDN."""
+    """Normalize image to crisp RGB JPEG compatible with Naver Commerce CDN.
+
+    When ensure_square_min > 0 (representative & gallery thumbnails), trims any existing
+    letterbox padding and center-crops full-bleed into a uniform 1000x1000 1:1 square
+    so every product card on SmartStore has an identical, gap-free grid appearance.
+    """
     img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
     w, h = img.size
     if ensure_square_min > 0:
-        side = max(w, h, ensure_square_min)
-        if side > 1200:
-            side = 1200
-        # Resize proportionally to fit inside square with clean white studio margin if needed
-        scale = min(side / w, side / h)
-        nw, nh = max(1, int(w * scale)), max(1, int(h * scale))
-        resized = img.resize((nw, nh), Image.Resampling.LANCZOS)
-        canvas = Image.new("RGB", (side, side), (255, 255, 255))
-        canvas.paste(resized, ((side - nw) // 2, (side - nh) // 2))
-        img = canvas
+        img = _trim_white_letterbox_bars(img)
+        side = max(1000, min(1200, ensure_square_min))
+        img = ImageOps.fit(img, (side, side), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
     elif w > 1200:
         nh = int(h * (1200 / w))
         img = img.resize((1200, nh), Image.Resampling.LANCZOS)
@@ -505,6 +537,48 @@ class NaverCommerceClient:
                     uploaded_urls.append(url)
         return uploaded_urls
 
+    def find_existing_origin_product_no(
+        self,
+        seller_code: str,
+        product_title: str,
+    ) -> int | None:
+        """Check live SmartStore listings (SALE/WAIT/OUTOFSTOCK) to prevent duplicate registration."""
+        norm_code = (seller_code or "").strip().lower()
+        norm_title = re.sub(r"\s+", "", (product_title or "").strip().lower())
+        if not norm_code and not norm_title:
+            return None
+        try:
+            data = self._request_json(
+                "POST",
+                "/v1/products/search",
+                payload={
+                    "productStatusTypes": ["SALE", "WAIT", "OUTOFSTOCK"],
+                    "page": 1,
+                    "size": 200,
+                },
+                timeout=15,
+            )
+            for item in data.get("contents") or []:
+                orig_no = item.get("originProductNo")
+                if not orig_no:
+                    continue
+                for cp in item.get("channelProducts") or []:
+                    cp_code = str(cp.get("sellerManagementCode") or "").strip().lower()
+                    cp_model = str(cp.get("modelName") or "").strip().lower()
+                    cp_name = re.sub(r"\s+", "", str(cp.get("name") or "").strip().lower())
+                    if norm_code and (cp_code == norm_code or cp_model == norm_code):
+                        return int(orig_no)
+                    if norm_title and cp_name:
+                        if cp_name == norm_title or (
+                            len(norm_title) >= 14
+                            and len(cp_name) >= 14
+                            and (cp_name[:28] == norm_title[:28])
+                        ):
+                            return int(orig_no)
+        except Exception as e:
+            print(f"SmartStore duplicate pre-check skipped: {e}")
+        return None
+
     def publish_product(
         self,
         product: Product,
@@ -682,6 +756,16 @@ class NaverCommerceClient:
 
         clean_title = _clean_smartstore_title(content.seo_title or product.product_name)
 
+        # Duplicate-registration guard: if the same product code or title is already live on
+        # SmartStore, update the existing listing instead of creating a duplicate card.
+        if not existing_origin_product_no:
+            found_orig = self.find_existing_origin_product_no(
+                product.supplier_product_code or "",
+                clean_title,
+            )
+            if found_orig:
+                existing_origin_product_no = found_orig
+
         payload: dict[str, Any] = {
             "originProduct": {
                 "statusType": "SALE",
@@ -726,6 +810,9 @@ class NaverCommerceClient:
                     },
                     "optionInfo": option_info,
                     "supplementProductInfo": supplement_info,
+                    "sellerCodeInfo": {
+                        "sellerManagementCode": (product.supplier_product_code or "")[:50],
+                    },
                     "minorPurchasable": True,
                     "certificationTargetExcludeContent": {
                         "kcCertifiedProductExclusionYn": "TRUE",
