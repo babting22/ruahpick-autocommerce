@@ -180,6 +180,8 @@ def sanitize_customer_specs(specs: dict[str, Any] | None) -> dict[str, Any]:
         "도매꾹",
         "오너클랜",
         "온채널",
+        "도매토피아",
+        "도매의신",
         "공급사",
         "가격정책",
         "추천스마트스토어",

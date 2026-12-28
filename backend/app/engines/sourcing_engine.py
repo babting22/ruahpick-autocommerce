@@ -121,7 +121,9 @@ def evaluate_candidate(
         reasons.append("해외직구/해외배송 상품 제외 정책 (국내 빠른배송 상품만 소싱)")
 
     # Rule 0.5: 블루오션 경쟁도 검증 (실제 시중 판매처 10곳 미만 — 가짜 해시 금지)
-    is_live_wholesale = str(candidate.supplier_product_code or "").startswith(("DOME-", "OWN-"))
+    is_live_wholesale = str(candidate.supplier_product_code or "").startswith(
+        ("DOME-", "OWN-", "ONCH-", "DTOP-", "DSIN-", "CAT-")
+    )
     seller_count = candidate.market_seller_count
     already_checked = bool((candidate.specs or {}).get("시장검증출처"))
     live_intel: dict | None = None
@@ -556,11 +558,13 @@ def run_sourcing_pipeline(
     if adapter is not None:
         supplier = adapter
     else:
+        from app.adapters.catalog_supplier import CatalogSupplierAdapter
         from app.adapters.suppliers import (
             DomemaeLiveAdapter,
             MultiSupplierAdapter,
             OwnerclanLiveAdapter,
         )
+        from app.db.models import SupplierCatalogItem
 
         live_adapters: list[BaseSupplierAdapter] = []
         if settings.domaemae_api_key:
@@ -572,6 +576,8 @@ def run_sourcing_pipeline(
                     password=settings.ownerclan_password,
                 )
             )
+        if db.query(SupplierCatalogItem.id).first() is not None:
+            live_adapters.append(CatalogSupplierAdapter())
         if len(live_adapters) > 1:
             supplier = MultiSupplierAdapter(live_adapters)
         elif len(live_adapters) == 1:

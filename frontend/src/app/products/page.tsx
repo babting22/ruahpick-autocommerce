@@ -24,6 +24,12 @@ export default function ProductsPage() {
   const [sourcingResult, setSourcingResult] = useState<any>(null);
   const [runningSourcing, setRunningSourcing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [catalogs, setCatalogs] = useState<
+    Array<{ supplier_name: string; item_count: number; updated_at: string | null }>
+  >([]);
+  const [catalogSupplier, setCatalogSupplier] = useState("도매토피아");
+  const [uploadingCatalog, setUploadingCatalog] = useState(false);
+  const [catalogNotice, setCatalogNotice] = useState<string | null>(null);
 
   // Real-time Dynamic Pricing Simulator state
   const [supplyPrice, setSupplyPrice] = useState(11500);
@@ -58,10 +64,48 @@ export default function ProductsPage() {
     }
   }, []);
 
+  const loadCatalogs = useCallback(async () => {
+    try {
+      const res = await api.getSupplierCatalogSummary();
+      setCatalogs(res.catalogs || []);
+    } catch {
+      // ignore if offline
+    }
+  }, []);
+
   useEffect(() => {
     loadProducts();
     loadScheduleStatus();
-  }, [loadProducts, loadScheduleStatus]);
+    loadCatalogs();
+  }, [loadProducts, loadScheduleStatus, loadCatalogs]);
+
+  const handleUploadCatalogFile = async (file: File | null) => {
+    if (!file) return;
+    setUploadingCatalog(true);
+    setActionError(null);
+    setCatalogNotice(null);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("파일 읽기에 실패했습니다."));
+        reader.readAsDataURL(file);
+      });
+      const res = await api.uploadSupplierCatalog({
+        supplier_name: catalogSupplier,
+        filename: file.name,
+        content_base64: base64,
+      });
+      setCatalogNotice(
+        `[${res.supplier_name}] 신규 ${res.imported_count}건 · 갱신 ${res.updated_count}건 등록 완료 (총 ${res.total_catalog_count}건 자동 소싱 대기 중)`
+      );
+      await loadCatalogs();
+    } catch (err: any) {
+      setActionError(err?.message || "도매처 엑셀 업로드 중 오류가 발생했습니다.");
+    } finally {
+      setUploadingCatalog(false);
+    }
+  };
 
   const handleRunSourcing = async (overrideKeywords?: string[], autoSelect = false) => {
     setRunningSourcing(true);
@@ -320,6 +364,90 @@ export default function ProductsPage() {
           </div>
         </div>
       )}
+
+      {/* Multi-Supplier Catalog Auto-Sourcing Panel (Onchannel / Dometopia / Domesin) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-bold text-slate-900">
+              연동 도매처 · 상품DB 자동 소싱 관리
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              도매매·오너클랜(실시간 API)과 함께, 온채널·도매토피아 상품 엑셀을 1회 등록해 두면 매일 자정·수동 소싱 시 네이버 데이터랩 키워드로 자동 동시 탐색합니다.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={catalogSupplier}
+              onChange={(e) => setCatalogSupplier(e.target.value)}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+            >
+              <option value="도매토피아">도매토피아</option>
+              <option value="온채널">온채널</option>
+              <option value="도매의신">도매의신</option>
+              <option value="기타도매처">기타 도매처</option>
+            </select>
+            <label
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                uploadingCatalog
+                  ? "bg-slate-200 text-slate-500"
+                  : "bg-indigo-600 text-white hover:bg-indigo-700"
+              }`}
+            >
+              <span>{uploadingCatalog ? "엑셀 등록 중..." : "엑셀/CSV 상품DB 업로드"}</span>
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                disabled={uploadingCatalog}
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  handleUploadCatalogFile(f);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+            도매매 · 실시간 API 연결됨
+          </span>
+          <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+            오너클랜 · 실시간 API 연결됨
+          </span>
+          {catalogs.map((c) => (
+            <span
+              key={c.supplier_name}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold"
+            >
+              <span>
+                {c.supplier_name} · 상품DB {c.item_count.toLocaleString()}건 자동 소싱 활성
+              </span>
+              <button
+                onClick={async () => {
+                  try {
+                    await api.clearSupplierCatalog(c.supplier_name);
+                    await loadCatalogs();
+                  } catch (err: any) {
+                    setActionError(err?.message || "카탈로그 초기화 오류");
+                  }
+                }}
+                className="text-indigo-400 hover:text-rose-600 font-bold"
+                title="이 도매처 카탈로그 비우기"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        {catalogNotice && (
+          <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            {catalogNotice}
+          </div>
+        )}
+      </div>
 
       {/* Sourcing Audit Summary */}
       {sourcingResult && (

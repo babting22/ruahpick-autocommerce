@@ -437,3 +437,56 @@ class TestSourcingFailSafeRules:
         assert intel["source"] == "OPENROUTER_WEB_LIVE"
         assert intel["seller_count"] == 4
         assert intel["benchmark_price"] == 15900
+
+    def test_catalog_excel_import_and_auto_sourcing_adapter(self, monkeypatch):
+        """온채널·도매토피아 상품 CSV/엑셀 업로드 후 데이터랩 키워드로 자동 소싱되는지 검증."""
+        from app.adapters.catalog_supplier import (
+            CatalogSupplierAdapter,
+            get_catalog_summary,
+            import_supplier_catalog_file,
+        )
+        import app.adapters.markets as m
+
+        engine = create_engine("sqlite:///:memory:", future=True)
+        Base.metadata.create_all(bind=engine)
+        Sess = sessionmaker(bind=engine, future=True)
+        db = Sess()
+
+        csv_text = (
+            "상품코드,상품명,카테고리,공급가,배송비,재고수량,대표이미지\n"
+            "10001,스테인리스 접이식 빨래건조대 대형,생활/건강,14500,3000,120,https://example.com/rack.jpg\n"
+            "10002,해외직구 미니 텀블러,생활/건강,8000,9000,100,https://example.com/oversea.jpg\n"
+        ).encode("utf-8-sig")
+
+        res = import_supplier_catalog_file(db, "도매토피아", "dometopia_sample.csv", csv_text)
+        assert res["imported_count"] == 2
+        assert res["total_catalog_count"] == 2
+
+        summary = get_catalog_summary(db)
+        assert summary[0]["supplier_name"] == "도매토피아"
+        assert summary[0]["item_count"] == 2
+
+        monkeypatch.setattr(
+            m,
+            "query_market_price_intel",
+            lambda name, model_code="": {
+                "query": name,
+                "source": "OPENROUTER_WEB_LIVE",
+                "low_price": 25900,
+                "benchmark_price": 26900,
+                "median_price": 27900,
+                "sample_count": 3,
+                "seller_count": 4,
+                "has_exact_prices": True,
+            },
+        )
+        adapter = CatalogSupplierAdapter(db_session_factory=Sess)
+        cands = adapter.fetch_trending_candidates(["빨래건조대"])
+        assert len(cands) == 1
+        assert cands[0].supplier_name == "도매토피아"
+        assert cands[0].supplier_product_code == "DTOP-10001"
+        decision = evaluate_candidate(cands[0])
+        assert decision.passed is True
+        assert decision.expected_margin_rate is not None
+        assert decision.expected_margin_rate >= 10.0
+        db.close()

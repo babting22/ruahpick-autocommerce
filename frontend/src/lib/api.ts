@@ -600,6 +600,36 @@ export const api = {
     apiFetch<any>("/api/products/cleanup-non-active", {
       method: "POST",
     }),
+  getSupplierCatalogSummary: async () => {
+    if (await shouldUseStaticSnapshot()) {
+      return { catalogs: [] as Array<{ supplier_name: string; item_count: number; updated_at: string | null }>, total_items: 0 };
+    }
+    return apiFetch<{
+      catalogs: Array<{ supplier_name: string; item_count: number; updated_at: string | null }>;
+      total_items: number;
+    }>("/api/products/catalog/summary");
+  },
+  uploadSupplierCatalog: (payload: {
+    supplier_name: string;
+    filename: string;
+    content_base64: string;
+  }) =>
+    apiFetch<{
+      supplier_name: string;
+      filename: string;
+      imported_count: number;
+      updated_count: number;
+      skipped_count: number;
+      total_catalog_count: number;
+    }>("/api/products/catalog/upload", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  clearSupplierCatalog: (supplierName: string) =>
+    apiFetch<{ supplier_name: string; deleted_count: number }>(
+      `/api/products/catalog/${encodeURIComponent(supplierName)}`,
+      { method: "DELETE" }
+    ),
 
   getContent: async (productId: string) => {
     if (await shouldUseStaticSnapshot()) {

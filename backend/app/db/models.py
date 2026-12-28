@@ -183,3 +183,30 @@ class CSTicket(Base):
     telegram_notified: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(20), default="OPEN")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SupplierCatalogItem(Base):
+    """Persisted B2B supplier product catalog (Onchannel, Dometopia, Domesin, etc.) for automatic sourcing."""
+
+    __tablename__ = "supplier_catalog_items"
+    __table_args__ = (
+        UniqueConstraint("supplier_name", "supplier_product_code", name="uq_catalog_supplier_code"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    supplier_name: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    supplier_product_code: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    raw_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(100), nullable=False, default="생활/디지털")
+    supply_price: Mapped[int] = mapped_column(Integer, nullable=False)
+    supply_shipping_fee: Mapped[int] = mapped_column(Integer, nullable=False, default=3000)
+    stock_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=150)
+    kc_cert_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    image_urls: Mapped[list] = mapped_column(JSON, default=list)
+    detail_html: Mapped[str | None] = mapped_column(Text, nullable=True)
+    specs: Mapped[dict] = mapped_column(JSON, default=dict)
+    is_oversea: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )

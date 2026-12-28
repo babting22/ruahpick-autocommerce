@@ -53,6 +53,12 @@ class CostUpdateRequest(BaseModel):
     auto_apply: bool = True
 
 
+class CatalogUploadRequest(BaseModel):
+    supplier_name: str = Field(..., min_length=1, max_length=50)
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_base64: str = Field(..., min_length=4)
+
+
 def _serialize_product(p: Product) -> dict:
     return {
         "id": p.id,
@@ -286,3 +292,46 @@ def cleanup_non_active_products(db: Session = Depends(get_db)) -> dict:
     from app.engines.order_inventory_worker import expire_unapproved_midnight_products
 
     return expire_unapproved_midnight_products(db)
+
+
+@router.get("/catalog/summary")
+def list_supplier_catalog_summary(db: Session = Depends(get_db)) -> dict:
+    """List uploaded external B2B supplier catalogs (Onchannel, Dometopia, etc.) active in auto-sourcing."""
+    from app.adapters.catalog_supplier import get_catalog_summary
+
+    items = get_catalog_summary(db)
+    return {
+        "catalogs": items,
+        "total_items": sum(i["item_count"] for i in items),
+    }
+
+
+@router.post("/catalog/upload")
+def upload_supplier_catalog(req: CatalogUploadRequest, db: Session = Depends(get_db)) -> dict:
+    """Upload a supplier Excel/CSV catalog (.xlsx/.csv) into DB for automatic daily sourcing."""
+    from app.adapters.catalog_supplier import decode_base64_file, import_supplier_catalog_file
+
+    try:
+        raw_bytes = decode_base64_file(req.content_base64)
+        return import_supplier_catalog_file(
+            db=db,
+            supplier_name=req.supplier_name,
+            filename=req.filename,
+            raw_bytes=raw_bytes,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.delete("/catalog/{supplier_name}")
+def clear_supplier_catalog(supplier_name: str, db: Session = Depends(get_db)) -> dict:
+    """Delete all catalog rows for a given supplier."""
+    from app.db.models import SupplierCatalogItem
+
+    deleted = (
+        db.query(SupplierCatalogItem)
+        .filter(SupplierCatalogItem.supplier_name == supplier_name)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {"supplier_name": supplier_name, "deleted_count": int(deleted)}

@@ -441,7 +441,11 @@ def generate_and_save_content(
     """Generate 8-section 860px HTML (Ruah Studio engine) + 15s shortform + card news and persist."""
     settings = get_settings()
     code_str = str(product.supplier_product_code or "")
-    if code_str.startswith("OWN-") or (settings.ownerclan_username and product.supplier_name == "오너클랜"):
+    if code_str.startswith(("ONCH-", "DTOP-", "DSIN-", "CAT-")):
+        from app.adapters.catalog_supplier import CatalogSupplierAdapter
+
+        supplier_adapter = CatalogSupplierAdapter()
+    elif code_str.startswith("OWN-") or (settings.ownerclan_username and product.supplier_name == "오너클랜"):
         supplier_adapter = OwnerclanLiveAdapter()
     elif (settings.domaemae_api_key and product.supplier_name in ("도매매", "도매꾹")) or code_str.startswith("DOME-"):
         supplier_adapter = DomemaeLiveAdapter()
