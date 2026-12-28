@@ -41,7 +41,7 @@ jobs:
         working-directory: frontend
         env:
           GITHUB_PAGES: "true"
-          NEXT_PUBLIC_API_URL: ${{ vars.LIVE_API_URL }}
+          NEXT_PUBLIC_API_URL: ${{ vars.LIVE_API_URL || 'https://ruahpick-autocommerce-api.onrender.com' }}
         run: |
           npm run build
           touch out/.nojekyll
