@@ -206,9 +206,8 @@ def _parse_html_table_bytes(raw_bytes: bytes) -> pd.DataFrame:
     # Auto-locate true header row (Dometopia puts a guide banner in row 0 and real headers in row 1)
     header_idx = 0
     for i, row in enumerate(parser.rows[:5]):
-        stripped = [re.sub(r"<[^>]+>", "", c).strip() for c in row]
-        joined = " ".join(stripped)
-        if any(k in joined for k in ("상품명", "제품명", "공급가", "판매가격")):
+        stripped_set = {re.sub(r"<[^>]+>", "", c).strip() for c in row}
+        if stripped_set & {"상품명", "제품명", "공급가", "판매가격", "상품코드"}:
             header_idx = i
             break
 
