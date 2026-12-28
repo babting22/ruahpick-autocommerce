@@ -582,14 +582,14 @@ def build_smart_8section_state(
                 {"question": "1+1 합배송 혜택은 어떻게 적용되나요?", "answer": f"단품({product.hook_option_price:,}원)도 무료배송이며, 1+1 선택 시 {bundle_discount:,}원이 즉시 할인됩니다."},
             ]
             prompts = {
-                "hero": f"맑은 겨울 야외 도심 산책로에서 성인 모델이 {clean_name}을 깔끔하게 착용한 아웃도어 방한 화보",
-                "problem": f"쌀쌀한 겨울 아침 바람 부는 야외에서 방한용 {clean_name}을 정갈하게 착용한 라이프스타일 컷",
-                "checkpoints": f"깔끔한 미니멀 스튜디오 표면 위 정갈하게 놓인 {clean_name} 와이드 제품 사진",
-                "quality": f"{clean_name}의 도톰한 방한 원단 결, 신축성 질감, 꼼꼼한 스티치 마감이 선명히 보이는 초근접 매크로 사진",
-                "process": f"깨끗한 스튜디오 테이블 위 정갈하게 접혀 세팅된 {clean_name} 검수 연출 컷",
-                "usage": f"겨울 야외 등산·라이딩 준비 중 {clean_name}을 자연스럽게 착용하는 액티브 라이프스타일 룩북",
-                "options_reviews": f"깔끔한 겨울 아웃도어 소품과 함께 나란히 스타일링된 {clean_name} 1+1 구성 컷",
-                "delivery": f"위생적으로 개별 포장된 {clean_name} 언박싱 스튜디오 사진",
+                "hero": f"맑은 겨울 도심 공원 산책로에서 세련된 블랙 패딩을 입은 20대 한국 남성 모델이 {clean_name}을 깔끔하게 착용한 프리미엄 아웃도어 브랜드 화보, 선명한 자연광 DSLR 촬영",
+                "problem": f"탁 트인 겨울 한강 자전거길에서 헬멧과 윈드브레이커를 착용한 한국 남성 사이클리스트가 {clean_name}을 쓰고 로드바이크를 힘차게 타는 역동적인 자전거 라이딩 액션 사진",
+                "checkpoints": f"미니멀 라이트 그레이 스튜디오 표면 위 {clean_name} 본체 단독 와이드 제품 사진 (인물 없음)",
+                "quality": f"인물 없이 {clean_name}의 도톰한 플리스 방한 원단 결, 입 부분 통기구·반사 디테일, 꼼꼼한 봉제 스티치만 초근접 촬영한 스튜디오 매크로 사진",
+                "process": f"인물 없이 밝은 트래버틴 스톤 스튜디오 테이블 위에 {clean_name} 단독 제품과 아웃도어 장갑을 정갈하게 배치한 탑뷰 플랫레이 제품 사진",
+                "usage": f"상쾌한 겨울 설산 등산로에서 등산 재킷과 백팩을 멘 한국 성인 등산객이 {clean_name}을 착용하고 산행을 즐기는 아웃도어 스포츠 액티브 룩북",
+                "options_reviews": f"겨울 도심 스트리트에서 모던한 아우터를 입은 한국 남녀 모델 2명이 {clean_name}을 착용하고 나란히 걷는 1+1 커플 데일리 라이프스타일 화보",
+                "delivery": f"인물 없이 깔끔한 친환경 크라프트 패키지에 정갈하게 담긴 {clean_name} 언박싱 스튜디오 사진",
             }
         else:
             seo_title = f"{clean_name} 사무실 홈웨어 보온 1+1 합배송 특가"
@@ -1101,7 +1101,13 @@ def build_8section_with_gemini(
             "1. 상품명/사진/원문에 없는 기능(센서, 무선충전, 벽면부착, 방수, KC인증 등)을 절대 지어내지 마세요.",
             "2. 예: 방한 넥워머·바라클라바라면 야외 바람 차단·착용감·반사띠 안전·세탁 관리 중심으로, 빨래/양말 건조대라면 집게 고정력·통풍 건조·공간 절약 중심으로, 가습기라면 분무량·물통 용량·저소음·세척 편의 중심으로 작성하세요.",
             "3. 리뷰와 FAQ도 이 상품 구매자가 실제로 궁금해할 질문(세탁법, 착용감, 집게 개수/크기, 물 보충/필터 교체 등)으로 구체적으로 작성하세요.",
-            "4. 모든 imagePrompt는 텍스트·로고·테두리·워터마크가 없는 100% 순수 실사 상업 사진 묘사(한국어)로, 이 상품의 실제 사용 장면에 맞게 섹션마다 서로 다른 구도로 작성하세요.",
+            "4. 모든 imagePrompt는 텍스트·로고·테두리·워터마크가 없는 100% 순수 실사 상업 사진 묘사(한국어)로 작성하되, 6개 섹션의 구도·장소·활동이 절대 겹치지 않게 완전히 다르게 설계하세요:",
+            "   - hero: 대표 브랜드 캠페인 화보 (실착용 상품은 선명한 한국 패션/스포츠 모델이 새로운 세련된 배경에서 착용한 컷)",
+            "   - problem: 역동적인 실사용/야외 스포츠 액션 컷 (예: 넥워머라면 자전거 라이딩/겨울 러닝, 가습기라면 건조한 사무실 데스크 등)",
+            "   - quality: 인물 없이 오직 제품의 소재·질감·봉제·디테일만 확대 촬영한 초근접 매크로 컷",
+            "   - process: 인물 없이 미니멀 스튜디오 테이블 위 제품 단독 플랫레이/오브제 컷",
+            "   - usage: hero/problem과 완전히 다른 제2의 활동 장면 (예: 겨울 설산 등산·스키장·캠핑, 또는 침실·차량 등)",
+            "   - options_reviews: 1+1 세트 또는 데일리 스타일링 컷 (커플 착용 또는 두 개 나란히 배치)",
             "아래 JSON 스키마만 순수 JSON으로 출력하세요:",
             "{",
             '  "seo_title": "SEO 최적화 상품명",',
@@ -1419,17 +1425,51 @@ def generate_section_photo_with_gemini(
     ref_b64 = (base64.b64encode(ref_dl[0]).decode("ascii"), ref_dl[1]) if ref_dl else None
     ref_data_uri = f"data:{ref_b64[1]};base64,{ref_b64[0]}" if ref_b64 else None
 
+    section_shot_directives: dict[str, str] = {
+        "hero": (
+            "SHOT TYPE (HERO CAMPAIGN): High-end Korean brand editorial hero photograph in a crisp modern setting, "
+            "magazine-quality lighting and composition."
+        ),
+        "problem": (
+            "SHOT TYPE (DYNAMIC REAL-LIFE ACTION): Wide-to-medium candid action photograph in a completely different "
+            "real-world location (e.g., outdoor cycling on a riverside trail, winter running, or busy modern workspace) "
+            "with dynamic motion and natural energy."
+        ),
+        "quality": (
+            "SHOT TYPE (EXTREME MACRO DETAIL — NO PERSON): Ultra-close-up macro photograph focusing strictly on the "
+            "product's fabric weave, stitching, ventilation detail, or surface finish. DO NOT include any human face."
+        ),
+        "process": (
+            "SHOT TYPE (MINIMALIST STUDIO FLATLAY — NO PERSON): Clean overhead or 45-degree studio tabletop product "
+            "photograph on architectural stone/wood with soft directional daylight. Product only, no human face."
+        ),
+        "usage": (
+            "SHOT TYPE (ACTIVE LIFESTYLE / OUTDOOR SPORT): Distinct secondary real-life activity scene (e.g., winter "
+            "mountain trekking, skiing, cycling commute, or cozy indoor lifestyle) with a totally different camera angle, "
+            "outfit, and background than the hero shot."
+        ),
+        "options_reviews": (
+            "SHOT TYPE (1+1 SET / DAILY STYLING): Fresh lifestyle photograph showcasing 1+1 dual styling (two people "
+            "or two products styled together) in an inviting modern setting distinct from all other sections."
+        ),
+    }
+
     full_prompt = "\n".join(
         [
             f"Photorealistic high-resolution commercial editorial photography for a Korean brand store detail page ({clean_name}).",
+            section_shot_directives.get(section_key, ""),
             f"Scene description: {prompt}",
-            "Lighting: soft natural daylight, refined editorial color grading, shallow depth of field, shot on full-frame DSLR.",
+            "Lighting: crisp natural daylight or refined commercial editorial lighting, shallow depth of field, shot on full-frame 85mm/35mm DSLR.",
             (
-                "STRICT REAL-PRODUCT FIDELITY: Preserve the EXACT product design, colors, fabric pattern, trim, and silhouette from the attached reference photo. NEVER redesign or invent a different product."
+                "STRICT PRODUCT EXTRACTION + COMPLETE MODEL & BACKGROUND REPLACEMENT: "
+                "Keep ONLY the physical product itself (exact shape, cut, color, fabric texture, seams, and vents) from the reference image. "
+                "COMPLETELY DISCARD AND REPLACE any person, face, clothing, pose, and background from the reference photo! "
+                "NEVER copy blurred/mosaic/censored faces, amateur river/pond backgrounds, or static headshot poses from the reference photo. "
+                "When the scene calls for a person, generate a BRAND-NEW, natural-looking Korean fashion/sports model with a crisp, completely sharp, unblurred face wearing the exact product in the brand-new location."
                 if ref_b64
                 else ""
             ),
-            "STRICT REQUIREMENT: Full-bleed continuous photograph edge-to-edge ONLY. ZERO text, ZERO Korean/English letters, ZERO numbers, ZERO watermarks, ZERO borders, ZERO white strips, ZERO split collage panels.",
+            "STRICT REQUIREMENT: Full-bleed continuous photograph edge-to-edge ONLY. ZERO text, ZERO Korean/English letters, ZERO numbers, ZERO watermarks, ZERO borders, ZERO white strips, ZERO split collage panels, ZERO face blur or mosaic.",
         ]
     )
 

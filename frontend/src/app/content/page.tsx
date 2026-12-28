@@ -292,7 +292,7 @@ export default function ContentStudioPage() {
     }
   };
 
-  const handleBatchGenerateImages = async () => {
+  const handleBatchGenerateImages = async (forceAll = false) => {
     if (!selectedId || !builderState) return;
     setBatchGenerating(true);
     setErrorMsg(null);
@@ -301,11 +301,12 @@ export default function ContentStudioPage() {
     const targets = builderState.sectionOrder.filter((key) => {
       const sec = builderState.sections[key];
       const meta = sectionMeta[key];
-      return sec?.enabled && meta?.needsImage && !sec.generatedImage && sec.imageMode !== "none";
+      if (!sec?.enabled || !meta?.needsImage || sec.imageMode === "none") return false;
+      return forceAll ? true : !sec.generatedImage;
     });
 
     if (targets.length === 0) {
-      setNotice("이미 모든 주요 섹션에 실사 이미지가 배치되어 있습니다. 개별 섹션에서 [실사 재생성]을 눌러보세요.");
+      setNotice("이미 모든 주요 섹션에 실사 이미지가 배치되어 있습니다. [전체 6컷 새 화보 재생성]을 눌러보세요.");
       setBatchGenerating(false);
       return;
     }
@@ -618,12 +619,21 @@ export default function ContentStudioPage() {
           </button>
 
           <button
-            onClick={handleBatchGenerateImages}
+            onClick={() => handleBatchGenerateImages(false)}
             disabled={batchGenerating || !selectedId || !builderState}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 disabled:opacity-50"
           >
             <Wand2 className="w-4 h-4" />
             <span>{batchGenerating ? "실사 일괄 생성 중..." : "빈 섹션 실사 일괄 생성"}</span>
+          </button>
+
+          <button
+            onClick={() => handleBatchGenerateImages(true)}
+            disabled={batchGenerating || !selectedId || !builderState}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-50"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>{batchGenerating ? "화보 재생성 중..." : "전체 6컷 새 화보 재생성"}</span>
           </button>
 
           <button
