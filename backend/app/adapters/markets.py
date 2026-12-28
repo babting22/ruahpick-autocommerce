@@ -554,6 +554,78 @@ def _query_11st_live(
     }
 
 
+def _query_naver_shopping_openapi_live(
+    query: str,
+    client_id: str,
+    client_secret: str,
+    full_product_name: str = "",
+    timeout: int = 8,
+) -> dict[str, Any]:
+    """Query official Naver Developers Shopping Search Open API (global IP friendly, no geo-block).
+
+    Endpoint: https://openapi.naver.com/v1/search/shop.json
+    Returns exact-matched identical retail prices and distinct seller/listing counts across
+    SmartStore, Coupang, Gmarket, Auction, 11st, LotteON, etc.
+    """
+    import json
+    import re
+    import urllib.parse
+    import urllib.request
+
+    if not (query and client_id and client_secret):
+        return {"ok": False, "seller_count": None, "matched_prices": [], "all_prices": []}
+
+    url = (
+        "https://openapi.naver.com/v1/search/shop.json"
+        f"?query={urllib.parse.quote(query)}&display=40&sort=sim"
+    )
+    req = urllib.request.Request(
+        url,
+        headers={
+            "X-Naver-Client-Id": client_id,
+            "X-Naver-Client-Secret": client_secret,
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        items = data.get("items") or []
+        target_name = full_product_name or query
+
+        matched_prices: list[int] = []
+        all_prices: list[int] = []
+        matched_malls: set[str] = set()
+        matched_listings = 0
+
+        for it in items:
+            raw_title = re.sub(r"<[^>]+>", "", str(it.get("title") or "")).strip()
+            try:
+                lprice = int(it.get("lprice") or 0)
+            except (TypeError, ValueError):
+                lprice = 0
+            if not (300 <= lprice <= 5_000_000):
+                continue
+            all_prices.append(lprice)
+
+            if _is_same_product_title(target_name, raw_title):
+                matched_prices.append(lprice)
+                matched_listings += 1
+                mall = str(it.get("mallName") or "").strip()
+                if mall:
+                    matched_malls.add(mall)
+
+        seller_cnt = max(len(matched_malls), matched_listings)
+        return {
+            "ok": True,
+            "seller_count": seller_cnt,
+            "matched_prices": matched_prices,
+            "all_prices": all_prices,
+        }
+    except Exception:
+        return {"ok": False, "seller_count": None, "matched_prices": [], "all_prices": []}
+
+
 def query_market_price_intel(
     product_name: str,
     model_code: str = "",
@@ -578,6 +650,33 @@ def query_market_price_intel(
     exact_prices: list[int] = []
     fallback_prices: list[int] = []
     seller_counts: list[int] = []
+
+    # 0. Official Naver Shopping Open API (global IP friendly — works from Singapore cloud & Korea!)
+    if settings.naver_openapi_client_id and settings.naver_openapi_client_secret:
+        naver_ok = False
+        naver_queries = [q for q in [q6, q4] if q]
+        # Deduplicate while preserving order
+        naver_queries = list(dict.fromkeys(naver_queries))
+        for nq in naver_queries:
+            nres = _query_naver_shopping_openapi_live(
+                nq,
+                client_id=settings.naver_openapi_client_id.strip(),
+                client_secret=settings.naver_openapi_client_secret.strip(),
+                full_product_name=product_name,
+            )
+            if not nres["ok"]:
+                continue
+            naver_ok = True
+            nsc = nres.get("seller_count")
+            if nsc is not None:
+                seller_counts.append(int(nsc))
+            if nres.get("matched_prices"):
+                exact_prices.extend(nres["matched_prices"])
+                used_query = nq
+            elif not fallback_prices and nres.get("all_prices"):
+                fallback_prices.extend(nres["all_prices"])
+        if naver_ok:
+            sources.append("NAVER_SHOPPING_API")
 
     # 1. Enuri live multi-mall comparison (SmartStore + Coupang + Gmarket + Auction + 11st + LotteON)
     # Query precise 6-word title first (catches exact wholesale clones buried in broad 4-word results),

@@ -19,10 +19,11 @@ WORKDIR /app
 COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 
-# Copy backend source & static image directories
+# Copy backend source & static image directories + snapshot seed
 COPY backend /app/backend
 COPY frontend/public/products /app/frontend/public/products
 COPY frontend/public/pages-media /app/frontend/public/generated
+COPY frontend/public/snapshot.json /app/frontend/public/snapshot.json
 
 RUN mkdir -p /app/frontend/public/generated
 

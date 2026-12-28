@@ -48,9 +48,11 @@ class Settings(BaseSettings):
     ownerclan_username: str = ""
     ownerclan_password: str = ""
 
-    # Market APIs (SmartStore / Coupang Wing & optional Coupang Partners)
+    # Market APIs (SmartStore / Coupang Wing & optional Coupang Partners / Naver Shopping Open API)
     naver_client_id: str = ""
     naver_client_secret: str = ""
+    naver_openapi_client_id: str = ""
+    naver_openapi_client_secret: str = ""
     coupang_access_key: str = ""
     coupang_secret_key: str = ""
     coupang_vendor_id: str = ""
