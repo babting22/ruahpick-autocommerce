@@ -270,6 +270,7 @@ def import_supplier_catalog_file(
     imported = 0
     updated = 0
     skipped = 0
+    seen_in_batch: dict[str, SupplierCatalogItem] = {}
 
     for idx, row in df.iterrows():
         raw_name = str(row.get(col_map["name"]) or "").strip()
@@ -288,11 +289,12 @@ def import_supplier_catalog_file(
                 continue
 
         supply_price = _parse_int(row.get(col_map["supply_price"]), default=0)
-        # Dometopia exports often put a grade code (0~99) in 공급가 and the real KRW price in 판매가격
-        if supply_price < 100 and "alt_price" in col_map:
-            alt_p = _parse_int(row.get(col_map["alt_price"]), default=0)
-            if alt_p >= 100:
-                supply_price = alt_p
+        alt_p = _parse_int(row.get(col_map["alt_price"]), default=0) if "alt_price" in col_map else 0
+        # Dometopia exports store internal/RMB numbers in 공급가 and the real KRW wholesale price in 판매가격
+        if clean_supplier == "도매토피아" and alt_p >= 100:
+            supply_price = alt_p
+        elif alt_p >= 100 and (supply_price < 1000 or alt_p >= supply_price * 5):
+            supply_price = alt_p
         if supply_price < 100:
             skipped += 1
             continue
@@ -373,10 +375,13 @@ def import_supplier_catalog_file(
         if origin.lower() == "nan":
             origin = ""
 
-        is_oversea = any(
-            tag in f"{raw_name} {ship_type_txt}"
-            for tag in ("해외직구", "해외배송", "구매대행", "직구")
-        ) or shipping_fee >= 8000
+        is_oversea = (
+            any(
+                tag in f"{raw_name} {ship_type_txt} {(detail_html or '')[:1500]}"
+                for tag in ("해외직구", "해외배송", "구매대행", "직구", "7~15일", "7-15일", "10~15일")
+            )
+            or shipping_fee >= 8000
+        )
 
         specs: dict[str, Any] = {
             f"{clean_supplier}상품코드": raw_code,
@@ -385,31 +390,33 @@ def import_supplier_catalog_file(
         if origin:
             specs["원산지"] = origin
 
-        existing = (
-            db.query(SupplierCatalogItem)
-            .filter(
-                SupplierCatalogItem.supplier_name == clean_supplier,
-                SupplierCatalogItem.supplier_product_code == full_code,
-            )
-            .first()
-        )
+        existing = seen_in_batch.get(full_code)
         if existing is None:
-            db.add(
-                SupplierCatalogItem(
-                    supplier_name=clean_supplier,
-                    supplier_product_code=full_code,
-                    raw_name=raw_name[:255],
-                    category=category[:100],
-                    supply_price=supply_price,
-                    supply_shipping_fee=shipping_fee,
-                    stock_qty=stock_qty,
-                    kc_cert_number=kc_cert,
-                    image_urls=imgs[:6],
-                    detail_html=detail_html,
-                    specs=specs,
-                    is_oversea=is_oversea,
+            existing = (
+                db.query(SupplierCatalogItem)
+                .filter(
+                    SupplierCatalogItem.supplier_name == clean_supplier,
+                    SupplierCatalogItem.supplier_product_code == full_code,
                 )
+                .first()
             )
+        if existing is None:
+            new_item = SupplierCatalogItem(
+                supplier_name=clean_supplier,
+                supplier_product_code=full_code,
+                raw_name=raw_name[:255],
+                category=category[:100],
+                supply_price=supply_price,
+                supply_shipping_fee=shipping_fee,
+                stock_qty=stock_qty,
+                kc_cert_number=kc_cert,
+                image_urls=imgs[:6],
+                detail_html=detail_html,
+                specs=specs,
+                is_oversea=is_oversea,
+            )
+            db.add(new_item)
+            seen_in_batch[full_code] = new_item
             imported += 1
         else:
             existing.raw_name = raw_name[:255]
@@ -424,6 +431,7 @@ def import_supplier_catalog_file(
                 existing.detail_html = detail_html
             existing.specs = specs
             existing.is_oversea = is_oversea
+            seen_in_batch[full_code] = existing
             updated += 1
 
     db.commit()
