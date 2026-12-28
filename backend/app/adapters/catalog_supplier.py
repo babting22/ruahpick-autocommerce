@@ -9,6 +9,7 @@ manual and KST 00:00 midnight sourcing cycle using live Naver DataLab trending k
 from __future__ import annotations
 
 import base64
+from html.parser import HTMLParser
 from io import BytesIO
 import re
 import time
@@ -47,7 +48,13 @@ COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
     ),
     "supply_price": (
         "공급가", "도매가", "공급단가", "도매단가", "매입가", "매입원가", "판매원가",
-        "도매가격", "회원가", "공급가격", "판매가", "상품가격", "supply_price", "wholesale_price", "price",
+        "도매가격", "회원가", "공급가격", "판매가격", "판매가", "상품가격", "supply_price", "wholesale_price", "price",
+    ),
+    "alt_price": (
+        "판매가격", "판매가", "최저가", "회원가", "sale_price", "retail_price",
+    ),
+    "sold_out": (
+        "품절여부", "품절", "판매상태", "sold_out", "status",
     ),
     "shipping_fee": (
         "배송비", "기본배송비", "택배비", "선결제배송비", "배송료", "공급처배송비",
@@ -60,14 +67,14 @@ COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
         "KC인증", "KC인증번호", "인증번호", "안전인증번호", "KC", "kc_cert", "kc_cert_number",
     ),
     "image_url": (
-        "대표이미지", "기본이미지", "메인이미지", "목록이미지", "이미지", "이미지URL",
+        "대표이미지", "기본이미지", "메인이미지", "목록이미지", "이미지1", "이미지", "이미지URL",
         "대표이미지URL", "썸네일", "image_url", "image", "thumb", "thumbnail",
     ),
     "extra_image": (
-        "추가이미지", "상세이미지", "보조이미지", "서브이미지", "extra_image",
+        "이미지2", "추가이미지", "상세이미지", "보조이미지", "서브이미지", "extra_image",
     ),
     "detail_html": (
-        "상세설명", "상세페이지", "상세HTML", "상품상세", "상세내용", "detail_html", "description",
+        "상세설명", "상품설명", "상세페이지", "상세HTML", "상품상세", "상세내용", "detail_html", "description",
     ),
     "origin": (
         "원산지", "제조국", "origin",
@@ -128,10 +135,108 @@ def _normalize_img_url(url: str) -> str:
     return ""
 
 
+class _OuterHtmlTableParser(HTMLParser):
+    """Parse HTML-table `.xls` files (e.g., Dometopia exports) while preserving nested HTML inside cells."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[list[str]] = []
+        self._table_depth = 0
+        self._in_tr = False
+        self._in_cell = False
+        self._cur_row: list[str] = []
+        self._cur_cell: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t == "table":
+            self._table_depth += 1
+            if self._table_depth > 1 and self._in_cell:
+                self._cur_cell.append(self.get_starttag_text() or f"<{t}>")
+            return
+        if self._table_depth == 1 and t == "tr":
+            self._in_tr = True
+            self._cur_row = []
+        elif self._table_depth == 1 and self._in_tr and t in ("td", "th") and not self._in_cell:
+            self._in_cell = True
+            self._cur_cell = []
+        elif self._in_cell:
+            self._cur_cell.append(self.get_starttag_text() or f"<{t}>")
+
+    def handle_data(self, data: str) -> None:
+        if self._in_cell:
+            self._cur_cell.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t == "table":
+            if self._table_depth > 1 and self._in_cell:
+                self._cur_cell.append("</table>")
+            self._table_depth = max(0, self._table_depth - 1)
+            return
+        if self._table_depth == 1 and t in ("td", "th") and self._in_cell:
+            self._cur_row.append("".join(self._cur_cell).strip())
+            self._in_cell = False
+            self._cur_cell = []
+        elif self._table_depth == 1 and t == "tr" and self._in_tr:
+            if any(self._cur_row):
+                self.rows.append(self._cur_row)
+            self._in_tr = False
+            self._cur_row = []
+        elif self._in_cell:
+            self._cur_cell.append(f"</{t}>")
+
+
+def _parse_html_table_bytes(raw_bytes: bytes) -> pd.DataFrame:
+    text = ""
+    for enc in ("utf-8-sig", "utf-8", "cp949", "euc-kr"):
+        try:
+            text = raw_bytes.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if not text:
+        text = raw_bytes.decode("utf-8", errors="ignore")
+
+    parser = _OuterHtmlTableParser()
+    parser.feed(text)
+    if len(parser.rows) < 2:
+        raise ValueError("HTML 테이블 형식 엑셀에서 상품 행을 찾지 못했습니다.")
+
+    # Auto-locate true header row (Dometopia puts a guide banner in row 0 and real headers in row 1)
+    header_idx = 0
+    for i, row in enumerate(parser.rows[:5]):
+        stripped = [re.sub(r"<[^>]+>", "", c).strip() for c in row]
+        joined = " ".join(stripped)
+        if any(k in joined for k in ("상품명", "제품명", "공급가", "판매가격")):
+            header_idx = i
+            break
+
+    headers = [re.sub(r"<[^>]+>", "", c).strip() for c in parser.rows[header_idx]]
+    data_rows = []
+    n_cols = len(headers)
+    for row in parser.rows[header_idx + 1 :]:
+        if len(row) < n_cols:
+            row = row + [""] * (n_cols - len(row))
+        elif len(row) > n_cols:
+            row = row[:n_cols]
+        data_rows.append(row)
+    return pd.DataFrame(data_rows, columns=headers)
+
+
 def _read_tabular_bytes(raw_bytes: bytes, filename: str) -> pd.DataFrame:
+    head = raw_bytes[:512].lstrip().lower()
+    if b"<table" in head or b"<html" in head or b"<!doctype" in head or b"<meta" in head:
+        return _parse_html_table_bytes(raw_bytes)
+
     lower = (filename or "").lower()
     if lower.endswith((".xlsx", ".xlsm", ".xls")):
-        return pd.read_excel(BytesIO(raw_bytes))
+        try:
+            return pd.read_excel(BytesIO(raw_bytes))
+        except Exception:
+            if b"<tr" in raw_bytes[:4096].lower():
+                return _parse_html_table_bytes(raw_bytes)
+            raise
 
     # CSV fallback trying UTF-8-SIG, CP949, EUC-KR
     for enc in ("utf-8-sig", "cp949", "euc-kr", "utf-8"):
@@ -139,7 +244,6 @@ def _read_tabular_bytes(raw_bytes: bytes, filename: str) -> pd.DataFrame:
             return pd.read_csv(BytesIO(raw_bytes), encoding=enc)
         except Exception:
             continue
-    # Last resort: maybe an Excel file with generic filename
     return pd.read_excel(BytesIO(raw_bytes))
 
 
@@ -173,9 +277,24 @@ def import_supplier_catalog_file(
         if not raw_name or raw_name.lower() == "nan":
             skipped += 1
             continue
+        if any(skip_tag in raw_name for skip_tag in ("[별도주문]", "[별도구매상품]")):
+            skipped += 1
+            continue
+
+        # Skip sold-out items (e.g., Dometopia 품절여부=1)
+        if "sold_out" in col_map:
+            so_val = str(row.get(col_map["sold_out"]) or "").strip().lower()
+            if so_val in ("1", "y", "yes", "true", "품절", "판매중지", "단종"):
+                skipped += 1
+                continue
 
         supply_price = _parse_int(row.get(col_map["supply_price"]), default=0)
-        if supply_price <= 0:
+        # Dometopia exports often put a grade code (0~99) in 공급가 and the real KRW price in 판매가격
+        if supply_price < 100 and "alt_price" in col_map:
+            alt_p = _parse_int(row.get(col_map["alt_price"]), default=0)
+            if alt_p >= 100:
+                supply_price = alt_p
+        if supply_price < 100:
             skipped += 1
             continue
 
@@ -191,7 +310,7 @@ def import_supplier_catalog_file(
             if "category" in col_map
             else "생활/디지털"
         )
-        if not category or category.lower() == "nan":
+        if not category or category.lower() == "nan" or category.isdigit():
             category = "생활/디지털"
 
         ship_type_txt = (
@@ -199,7 +318,7 @@ def import_supplier_catalog_file(
             if "shipping_type" in col_map
             else ""
         )
-        if "무료" in ship_type_txt:
+        if "무료" in ship_type_txt or ship_type_txt == "1":
             shipping_fee = 0
         elif "shipping_fee" in col_map:
             shipping_fee = _parse_int(row.get(col_map["shipping_fee"]), default=3000)
@@ -211,7 +330,10 @@ def import_supplier_catalog_file(
             if "stock_qty" in col_map
             else 150
         )
-        if stock_qty == 0 and "stock_qty" not in col_map:
+        if stock_qty <= 0:
+            if "stock_qty" in col_map:
+                skipped += 1
+                continue
             stock_qty = 150
 
         kc_cert = None
@@ -223,20 +345,26 @@ def import_supplier_catalog_file(
             kc_cert = "KC-SUPPLY-CERTIFIED"
 
         imgs: list[str] = []
+        img_cols: list[Any] = []
         for field in ("image_url", "extra_image"):
-            if field in col_map:
-                raw_img_cell = str(row.get(col_map[field]) or "").strip()
-                if raw_img_cell and raw_img_cell.lower() != "nan":
-                    for part in re.split(r"[\s,;|]+", raw_img_cell):
-                        nu = _normalize_img_url(part)
-                        if nu and nu not in imgs:
-                            imgs.append(nu)
+            if field in col_map and col_map[field] not in img_cols:
+                img_cols.append(col_map[field])
+        for c in df.columns:
+            if re.fullmatch(r"이미지\d+", str(c).strip()) and c not in img_cols:
+                img_cols.append(c)
+        for col_name in img_cols:
+            raw_img_cell = str(row.get(col_name) or "").strip()
+            if raw_img_cell and raw_img_cell.lower() != "nan":
+                for part in re.split(r"[\s,;|]+", raw_img_cell):
+                    nu = _normalize_img_url(part)
+                    if nu and nu not in imgs:
+                        imgs.append(nu)
 
         detail_html = None
         if "detail_html" in col_map:
             dh = str(row.get(col_map["detail_html"]) or "").strip()
             if dh and dh.lower() != "nan":
-                detail_html = dh
+                detail_html = dh[:30000]
 
         origin = (
             str(row.get(col_map["origin"]) or "").strip()

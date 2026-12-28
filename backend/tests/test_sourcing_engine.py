@@ -489,4 +489,18 @@ class TestSourcingFailSafeRules:
         assert decision.passed is True
         assert decision.expected_margin_rate is not None
         assert decision.expected_margin_rate >= 10.0
+
+        # Also verify Dometopia HTML-table .xls format (banner row 0 + <b> headers row 1 + 공급가<100 fallback)
+        dometopia_html = (
+            "<html><meta charset='utf-8'><body><table>"
+            "<tr><td>* 안내문구</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>"
+            "<tr><td><b>상품코드</b></td><td><b>상품명</b></td><td><b>공급가</b></td><td><b>판매가격</b></td>"
+            "<td><b>품절여부</b></td><td><b>재고수량</b></td><td><b>배송유형</b></td><td><b>배송비</b></td><td><b>이미지1</b></td></tr>"
+            "<tr><td>1386339</td><td>푸드썸 보온도시락 수저 세트</td><td>11</td><td>9500</td><td>0</td><td>95</td><td>3</td><td>2500</td><td>https://dometopia.com/a.jpg</td></tr>"
+            "<tr><td>1387399</td><td>품절 테스트 상품</td><td>0</td><td>20000</td><td>1</td><td>0</td><td>3</td><td>2500</td><td>https://dometopia.com/b.jpg</td></tr>"
+            "</table></body></html>"
+        ).encode("utf-8")
+        res_html = import_supplier_catalog_file(db, "도매토피아", "dometopia_goods.xls", dometopia_html)
+        assert res_html["imported_count"] == 1
+        assert res_html["skipped_count"] == 1
         db.close()
