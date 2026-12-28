@@ -74,6 +74,15 @@ export default function ContentStudioPage() {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showRegistered, setShowRegistered] = useState(false);
+
+  const isSmartStoreRegistered = (p: ProductItem) =>
+    Boolean(p.specs?.["스마트스토어원상품번호"] || p.specs?.["스마트스토어상품번호"]);
+
+  const registeredCount = products.filter(isSmartStoreRegistered).length;
+  const visibleProducts = showRegistered
+    ? products
+    : products.filter((p) => !isSmartStoreRegistered(p));
 
   const measureIframeHeight = () => {
     try {
@@ -100,15 +109,32 @@ export default function ContentStudioPage() {
     }
     api.getProducts().then((list) => {
       setProducts(list);
-      if (list.length > 0) {
-        const preferred = list.find((p) => p.has_content) || list[0];
+      const unregistered = list.filter((p) => !isSmartStoreRegistered(p));
+      const pool = unregistered.length > 0 ? unregistered : list;
+      if (unregistered.length === 0 && list.length > 0) {
+        setShowRegistered(false);
+        setSelectedId("");
+      } else if (pool.length > 0) {
+        const preferred = pool.find((p) => p.has_content) || pool[0];
         setSelectedId(preferred.id);
       }
     });
   }, []);
 
   useEffect(() => {
-    if (!selectedId) return;
+    if (!selectedId) {
+      setContent(null);
+      setBuilderState(null);
+      return;
+    }
+    if (visibleProducts.length > 0 && !visibleProducts.some((p) => p.id === selectedId)) {
+      setSelectedId(visibleProducts[0].id);
+      return;
+    }
+    if (visibleProducts.length === 0 && !showRegistered && products.length > 0) {
+      setSelectedId("");
+      return;
+    }
     setErrorMsg(null);
     api
       .getContent(selectedId)
@@ -121,7 +147,7 @@ export default function ContentStudioPage() {
         setContent(null);
         setBuilderState(null);
       });
-  }, [selectedId]);
+  }, [selectedId, showRegistered, products]);
 
   const handleSaveApiKey = (val: string) => {
     setApiKeyOverride(val);
@@ -335,6 +361,17 @@ export default function ContentStudioPage() {
       setNotice(
         `네이버 스마트스토어 등록 완료! 원상품번호 ${res.origin_product_no} · 채널상품번호 ${res.smartstore_channel_product_no} (${res.uploaded_images_count}장 CDN 업로드)`
       );
+      // Reload products so the newly published item is automatically hidden from the unregistered selector
+      try {
+        const refreshed = await api.getProducts();
+        setProducts(refreshed);
+        if (!showRegistered) {
+          const nextPending = refreshed.find((p) => !isSmartStoreRegistered(p));
+          setSelectedId(nextPending ? nextPending.id : "");
+        }
+      } catch {
+        // ignore refresh error
+      }
     } catch (e: any) {
       setErrorMsg(e.message || "네이버 스마트스토어 상품 등록 중 오류가 발생했습니다.");
     } finally {
@@ -512,12 +549,31 @@ export default function ContentStudioPage() {
             onChange={(e) => setSelectedId(e.target.value)}
             className="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium flex-1"
           >
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                [{p.supplier_name}] {p.product_name} (단품 {p.hook_option_price.toLocaleString()}원 / 1+1 {p.main_option_price.toLocaleString()}원)
+            {visibleProducts.length === 0 ? (
+              <option value="">
+                미등록 상품이 없습니다 (스마트스토어 등록 완료 {registeredCount}건 숨김 중)
               </option>
-            ))}
+            ) : (
+              visibleProducts.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {isSmartStoreRegistered(p) ? "[등록완료] " : ""}
+                  [{p.supplier_name}] {p.product_name} (단품 {p.hook_option_price.toLocaleString()}원 / 1+1 {p.main_option_price.toLocaleString()}원)
+                </option>
+              ))
+            )}
           </select>
+
+          {registeredCount > 0 && (
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 cursor-pointer whitespace-nowrap select-none">
+              <input
+                type="checkbox"
+                checked={!showRegistered}
+                onChange={(e) => setShowRegistered(!e.target.checked)}
+                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              <span>등록완료 숨김 ({registeredCount}건)</span>
+            </label>
+          )}
 
           <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
             {(
