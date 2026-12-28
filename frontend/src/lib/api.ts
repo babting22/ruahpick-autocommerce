@@ -36,13 +36,17 @@ export function setLiveApiBase(url: string): void {
   autoLocalBackendUrl = null;
 }
 
-async function probeLocalPcBackend(): Promise<string | null> {
+async function probeLocalPcBackend(forceRetry = false): Promise<string | null> {
   if (typeof window === "undefined" || !IS_STATIC_MODE) return null;
   if (getLiveApiBase()) return getLiveApiBase();
+  // Never permanently cache a failed (null) probe so restarting the PC backend reconnects automatically
+  if (forceRetry || (!autoLocalBackendUrl && autoLocalProbePromise)) {
+    autoLocalProbePromise = null;
+  }
   if (!autoLocalProbePromise) {
     autoLocalProbePromise = (async () => {
       const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 1200);
+      const timer = window.setTimeout(() => controller.abort(), 1500);
       try {
         const res = await fetch(`${LOCAL_PC_BACKEND}/health`, {
           method: "GET",
@@ -60,6 +64,7 @@ async function probeLocalPcBackend(): Promise<string | null> {
         window.clearTimeout(timer);
       }
       autoLocalBackendUrl = null;
+      autoLocalProbePromise = null;
       return null;
     })();
   }
