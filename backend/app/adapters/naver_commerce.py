@@ -574,7 +574,20 @@ class NaverCommerceClient:
         rewritten_html = detail_html
 
         if render_mode == "full_image":
-            slices = render_detail_html_to_860_slices(raw_full_html, target_width=860, slice_height=1800)
+            from app.engines.pillow_detail_renderer import render_builder_state_to_860_slices_pillow
+
+            # On 512MB cloud containers (APP_ENV=production), use pure-Pillow 860px renderer (~20MB RAM)
+            # instead of headless Chromium (~400MB RAM) to prevent OOM crashes during SmartStore publish.
+            if get_settings().app_env == "production":
+                slices = render_builder_state_to_860_slices_pillow(
+                    product, content.builder_state, slice_max_height=1900
+                )
+            else:
+                slices = render_detail_html_to_860_slices(raw_full_html, target_width=860, slice_height=1800)
+                if not slices:
+                    slices = render_builder_state_to_860_slices_pillow(
+                        product, content.builder_state, slice_max_height=1900
+                    )
             if slices:
                 slice_cdn_urls = self.upload_images(slices)
                 if slice_cdn_urls:

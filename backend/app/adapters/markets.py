@@ -764,14 +764,16 @@ def query_market_price_intel(
         if naver_ok:
             sources.append("NAVER_SHOPPING_API")
 
-    # 1. Enuri live multi-mall comparison (SmartStore + Coupang + Gmarket + Auction + 11st + LotteON)
-    # Query precise 6-word title first (catches exact wholesale clones buried in broad 4-word results),
-    # then cross-check with 4-word query and take the conservative (higher seller count, lower exact price) merge.
+    # 1. Enuri + LotteON + 11st live Korean retail portals (skipped in overseas cloud prod when OpenRouter is configured)
+    skip_geo_blocked_portals = (
+        settings.app_env == "production" and bool((settings.openrouter_api_key or "").strip())
+    )
     queries_to_run: list[str] = []
-    if q6 and q6 != q4:
-        queries_to_run.append(q6)
-    if q4:
-        queries_to_run.append(q4)
+    if not skip_geo_blocked_portals:
+        if q6 and q6 != q4:
+            queries_to_run.append(q6)
+        if q4:
+            queries_to_run.append(q4)
 
     enuri_ok = False
     for q in queries_to_run:
@@ -807,7 +809,7 @@ def query_market_price_intel(
 
     # 2. LotteON live SSR cross-check (catches low open-market prices missed by Enuri)
     cross_q = q4 or q6
-    if cross_q:
+    if cross_q and not skip_geo_blocked_portals:
         lo = _query_lotteon_live(cross_q, full_product_name=product_name)
         if lo["ok"]:
             sources.append("LOTTEON_LIVE")
