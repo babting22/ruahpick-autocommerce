@@ -606,27 +606,52 @@ def render_ruahpick_cta_outro_image(
         draw.text(((width - (mb[2] - mb[0])) // 2, cursor_y), bundle_txt, fill=champagne_soft, font=f_bundle)
         cursor_y += int(f_bundle.size * 1.9)
 
-    # 6. Minimal warm-ivory editorial CTA pill (no neon green!)
+    # 6. High-visibility quiet-luxury burnished amber-gold CTA pill (bold & prominent, never cheap neon)
     raw_cta = (store_cta_text or "루아픽 스토어에서 만나보기").replace("→", "").strip()
     if "확인하기" in raw_cta and raw_cta == "루아픽 스토어에서 지금 확인하기":
         raw_cta = "루아픽 스토어에서 만나보기"
     btn_txt = f"{raw_cta[:20]}  ›"
-    btn_w = int(min(width * 0.68, 460))
-    btn_h = 62 if is_vertical else 54
+    f_btn_bold = load_korean_font(max(26, int(width * 0.039)), bold=True)
+    btn_w = int(min(width * 0.76, 540))
+    btn_h = 76 if is_vertical else 62
     bx0 = (width - btn_w) // 2
-    by0 = min(height - pad_y - btn_h - 58, max(cursor_y + 18, int(height * 0.79)))
-    draw.rounded_rectangle(
-        [(bx0, by0), (bx0 + btn_w, by0 + btn_h)],
+    by0 = min(height - pad_y - btn_h - 56, max(cursor_y + 18, int(height * 0.785)))
+
+    # Soft warm amber glow behind CTA button for luxury prominence
+    btn_glow = Image.new("RGBA", (btn_w + 48, btn_h + 48), (0, 0, 0, 0))
+    bgdraw = ImageDraw.Draw(btn_glow)
+    bgdraw.rounded_rectangle(
+        [(24, 24), (btn_w + 24, btn_h + 24)],
         radius=btn_h // 2,
-        fill=(246, 240, 230, 246),
+        fill=(217, 155, 67, 105),
     )
-    btb = draw.textbbox((0, 0), btn_txt, font=f_btn)
-    draw.text(
-        ((width - (btb[2] - btb[0])) // 2, by0 + (btn_h - (btb[3] - btb[1])) // 2 - 2),
-        btn_txt,
-        fill=espresso,
-        font=f_btn,
+    btn_glow = btn_glow.filter(ImageFilter.GaussianBlur(radius=14))
+    canvas.alpha_composite(btn_glow, (bx0 - 24, by0 - 24))
+
+    # Burnished warm gold vertical gradient pill
+    pill = Image.new("RGBA", (btn_w, btn_h), (0, 0, 0, 0))
+    pdraw = ImageDraw.Draw(pill)
+    for py in range(btn_h):
+        frac = py / max(1, btn_h - 1)
+        r_c = int(224 - 28 * frac)
+        g_c = int(169 - 31 * frac)
+        b_c = int(84 - 24 * frac)
+        pdraw.line([(0, py), (btn_w, py)], fill=(r_c, g_c, b_c, 255))
+    pill_rounded = _make_rounded_image(pill, radius=btn_h // 2)
+    canvas.alpha_composite(pill_rounded, (bx0, by0))
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle(
+        [(bx0, by0), (bx0 + btn_w - 1, by0 + btn_h - 1)],
+        radius=btn_h // 2,
+        outline=(255, 232, 186, 170),
+        width=1,
     )
+
+    btb = draw.textbbox((0, 0), btn_txt, font=f_btn_bold)
+    tx_btn = (width - (btb[2] - btb[0])) // 2
+    ty_btn = by0 + (btn_h - (btb[3] - btb[1])) // 2 - 3
+    draw.text((tx_btn + 1, ty_btn + 2), btn_txt, fill=(84, 52, 14, 150), font=f_btn_bold)
+    draw.text((tx_btn, ty_btn), btn_txt, fill=(255, 252, 245, 255), font=f_btn_bold)
 
     # 7. Subtle footer signature
     foot_txt = "NAVER SMARTSTORE  ·  RUAH PICK OFFICIAL"

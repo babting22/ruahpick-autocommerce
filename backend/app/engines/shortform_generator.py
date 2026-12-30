@@ -648,20 +648,21 @@ def _build_act_video_prompt(product: Product, scenario: dict[str, Any], act_num:
 
     if act_num == 1:
         return (
-            f"Act 1 (8 seconds) of a high-converting Korean lifestyle cinema film shot on 35mm lens, "
-            f"full-bleed edge-to-edge vertical frame with NO black/white bars. "
-            f"HERO PRODUCT RULE: Keep the exact product from the starting frame ({product.product_name}) clearly visible "
-            f"and actively demonstrating its core benefit throughout the shot—do NOT cut away to unrelated activities. "
-            f"{beats} "
-            f"Warm cinematic lighting, authentic Korean home interior, natural subtle human expressions, NO text, NO watermark."
+            f"Act 1 (8 seconds) of a Korean lifestyle cinema film shot on 35mm lens, full-bleed vertical frame, "
+            f"strictly ONLY ONE solo Korean woman in frame (NEVER a second person). "
+            f"REAL PRODUCT PHYSICS: The single round warm-amber wireless wall light ({product.product_name}) glows in a steady warm orange-amber tone "
+            f"— NEVER change color to white and NEVER dim with hand waves. She taps it cleanly OFF once (light turns completely off cleanly), "
+            f"then turns away and walks smoothly through the doorway toward her bedroom while the camera gently pans/follows her exiting the living room. "
+            f"{beats} Authentic Korean home interior, NO text, NO watermark."
         )
     return (
-        f"Act 2 (8 seconds) of the same Korean lifestyle cinema film, full-bleed edge-to-edge vertical frame. "
-        f"Keep the EXACT same solo protagonist and ONLY ONE SINGLE unit of the hero product ({product.product_name}) "
-        f"clearly visible and working in frame throughout the shot (NEVER two units side-by-side, NO extra man/characters unless specified). "
-        f"Camera smoothly emphasizes the warm peaceful comfort of using this single product in the new spot, "
-        f"creating a natural 1+1 desire to own one for each room. {beats} "
-        f"35mm cinema depth of field, NO text, NO watermark."
+        f"Act 2 (8 seconds) inside the dim cozy Korean BEDROOM with a neatly made bed prominently visible in frame, "
+        f"strictly ONLY THE SAME ONE solo Korean woman ALONE (ZERO second person, ZERO friend, ZERO man!). "
+        f"She walks alone into the bedroom toward the bed; as she steps near the bed, the SINGLE compact round warm-amber motion-sensor light "
+        f"({product.product_name}) mounted alone on the wall right beside the bed AUTOMATICALLY turns ON with a steady warm amber-orange glow "
+        f"(real motion-sensor feature — NO color change to white, NO hand waving!). She smiles softly and sits down comfortably onto the bed "
+        f"ready to sleep bathed in the warm golden bedside glow. {beats} "
+        f"Smooth gentle cinema tracking shot, 35mm depth of field, NO text, NO watermark."
     )
 
 
@@ -886,12 +887,13 @@ def generate_drama_shortform_for_product(
                     act2_hint = " ".join(str(s.get("visual_prompt_en") or "") for s in act2_scenes)
                     act2_img_prompt = (
                         f"FULL-BLEED edge-to-edge vertical {clean_ratio} Korean cinema film still (NO black/white bars). "
-                        f"Keep the EXACT same solo Korean woman (same face, hair, loungewear) from the reference scene, "
-                        f"NOW in a cozy dim Korean bedroom right beside her neatly made bed before sleep. "
-                        f"STRICT PRODUCT RULE: Show ONLY ONE SINGLE compact round warm-amber wireless wall-mounted sensor light "
-                        f"({product.product_name}) mounted alone on the bedroom wall right beside the bed — NEVER two lights side-by-side, "
-                        f"NEVER a lampshade or table stand, NEVER any man or second person in frame! "
-                        f"Scene detail: {act2_hint}. 35mm cinema lens, warm peaceful pre-sleep mood, NO text, NO watermark."
+                        f"NEW CAMERA ANGLE INSIDE A COZY DIM KOREAN BEDROOM: A wide/medium bedroom shot clearly showing a cozy queen bed with white linen bedding "
+                        f"and wooden headboard wall occupying the lower-center of the frame. "
+                        f"Keep the EXACT same solo Korean woman (same face, hair, beige loungewear) from the reference image, walking ALONE into the bedroom toward the bed. "
+                        f"STRICT RULES: (1) STRICTLY ONLY ONE WOMAN ALONE IN THE ROOM — NEVER two women, NEVER a man, NEVER a friend! "
+                        f"(2) Show ONLY ONE SINGLE compact round wireless wall-mounted sensor light ({product.product_name}) mounted alone on the bedroom wall right beside the bed headboard "
+                        f"(currently unlit/softly beginning to glow warm amber as she approaches — NEVER two lights, NEVER a lampshade, NEVER a table stand!). "
+                        f"Scene detail: {act2_hint}. 35mm cinema lens, calm pre-sleep Korean bedroom lighting, NO text, NO watermark."
                     )
                     try:
                         act1_ref_uri = (
