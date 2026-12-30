@@ -41,6 +41,8 @@ def _sanitize_video_prompt_for_safety(prompt: str) -> str:
         flags=re.IGNORECASE,
     )
     cleaned = re.sub(r"\bpajamas\b", "cozy loungewear", cleaned, flags=re.IGNORECASE)
+    # Strip aspect-ratio literals from prompt text (already passed via JSON field) so Veo never renders "9:16" on screen
+    cleaned = re.sub(r"\b(9:16|16:9|4:3|3:4|1:1)\b", " ", cleaned)
     # Remove any non-ASCII Korean characters from the video model prompt (models prefer pure English)
     cleaned = re.sub(r"[가-힣ㄱ-ㅎㅏ-ㅣ]+", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
