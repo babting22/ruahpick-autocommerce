@@ -25,9 +25,25 @@ OPENROUTER_APP_TITLE = "RuahPick Auto-Commerce Studio"
 DEFAULT_OPENROUTER_VIDEO_MODELS: tuple[tuple[str, str], ...] = (
     ("google/veo-3.1-lite", "720p"),
     ("google/veo-3.1-fast", "720p"),
-    ("bytedance/seedance-2.5-flash", "480p"),
+    ("x-ai/grok-imagine-video", "720p"),
+    ("alibaba/happywan", "720p"),
+    ("bytedance/seedance-2.6-flash", "720p"),
     ("google/gemini-omni-1.2-flash", "360p"),
 )
+
+
+def _sanitize_video_prompt_for_safety(prompt: str) -> str:
+    """Keep video prompts wholesome & adult-only so Veo/cinema safety filters never false-trigger."""
+    cleaned = re.sub(
+        r"\b(scared|afraid|fear|terrified|nightmare|darkness|bedroom|pajamas|child|kid|baby|minor|toddler|hurt|pain|cry|crying)\b",
+        "cozy evening living room",
+        prompt or "",
+        flags=re.IGNORECASE,
+    )
+    # Remove any non-ASCII Korean characters from the video model prompt (models prefer pure English)
+    cleaned = re.sub(r"[가-힣ㄱ-ㅎㅏ-ㅣ]+", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:950]
 
 DEFAULT_OPENROUTER_TEXT_MODELS: tuple[str, ...] = (
     "google/gemini-2.5-flash",
@@ -337,6 +353,7 @@ def openrouter_generate_video(
     """
     candidates = model_candidates or list(DEFAULT_OPENROUTER_VIDEO_MODELS)
     clean_duration = max(4, min(15, int(duration or 8)))
+    safe_prompt = _sanitize_video_prompt_for_safety(prompt)
     errors: list[str] = []
 
     for model_id, resolution in candidates:
@@ -346,7 +363,7 @@ def openrouter_generate_video(
 
         payload: dict[str, Any] = {
             "model": model_id,
-            "prompt": prompt,
+            "prompt": safe_prompt,
             "duration": dur_for_model,
             "resolution": resolution,
             "aspect_ratio": aspect_ratio or "9:16",

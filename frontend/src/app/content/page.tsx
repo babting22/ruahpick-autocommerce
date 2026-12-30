@@ -76,11 +76,15 @@ export default function ContentStudioPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showRegistered, setShowRegistered] = useState(false);
 
-  // Drama-style live-action shortform studio state (scenario + subtitles + video generation)
+  // Drama-style live-action shortform studio state (4-agent crew: scenario + dialogue + BGM + Ruah Pick CTA)
   const [dramaTitle, setDramaTitle] = useState("");
   const [dramaScenario, setDramaScenario] = useState("");
   const [dramaSubtitles, setDramaSubtitles] = useState<string[]>(["", "", "", ""]);
-  const [dramaDuration, setDramaDuration] = useState<number>(8);
+  const [dramaDialogues, setDramaDialogues] = useState<string[]>(["", "", "", ""]);
+  const [dramaStoreCta, setDramaStoreCta] = useState("루아픽 스토어에서 지금 확인하기 →");
+  const [dramaBgmMood, setDramaBgmMood] = useState<"warm_drama" | "cozy_lofi" | "bright_daily">("warm_drama");
+  const [dramaAgentLogs, setDramaAgentLogs] = useState<Array<{ agent: string; status: string; score?: number; note: string }>>([]);
+  const [dramaDuration, setDramaDuration] = useState<number>(18);
   const [dramaRatio, setDramaRatio] = useState<"9:16" | "16:9" | "1:1">("9:16");
   const [planningShortform, setPlanningShortform] = useState(false);
   const [generatingShortform, setGeneratingShortform] = useState(false);
@@ -157,6 +161,9 @@ export default function ContentStudioPage() {
         const sfScript = (res.shortform_script || {}) as Record<string, any>;
         setDramaTitle(tsf?.drama_title || sfScript.drama_title || "");
         setDramaScenario(tsf?.scenario_summary || sfScript.scenario_summary || "");
+        setDramaStoreCta(tsf?.store_cta_text || "루아픽 스토어에서 지금 확인하기 →");
+        if (tsf?.bgm_mood) setDramaBgmMood(tsf.bgm_mood);
+        setDramaAgentLogs(Array.isArray(tsf?.agent_logs) ? tsf.agent_logs : []);
         const scenes = Array.isArray(tsf?.scenes)
           ? tsf.scenes
           : Array.isArray(sfScript.scenes)
@@ -169,6 +176,12 @@ export default function ContentStudioPage() {
             String(scenes[2]?.korean_subtitle || ""),
             String(scenes[3]?.korean_subtitle || ""),
           ]);
+          setDramaDialogues([
+            String(scenes[0]?.dialogue || scenes[0]?.korean_subtitle || ""),
+            String(scenes[1]?.dialogue || scenes[1]?.korean_subtitle || ""),
+            String(scenes[2]?.dialogue || scenes[2]?.korean_subtitle || ""),
+            String(scenes[3]?.dialogue || scenes[3]?.korean_subtitle || ""),
+          ]);
         } else {
           setDramaSubtitles([
             String(sfScript.hook_0_3s || ""),
@@ -176,6 +189,7 @@ export default function ContentStudioPage() {
             "",
             String(sfScript.cta_12_15s || ""),
           ]);
+          setDramaDialogues(["", "", "", ""]);
         }
         if (tsf?.status === "FAILED" && tsf.failure_reason) {
           setShortformError(tsf.failure_reason);
@@ -197,11 +211,17 @@ export default function ContentStudioPage() {
         user_concept: dramaScenario.trim() || undefined,
         drama_title: dramaTitle.trim() || undefined,
         subtitles: dramaSubtitles.some((s) => s.trim()) ? dramaSubtitles : undefined,
+        dialogues: dramaDialogues.some((d) => d.trim()) ? dramaDialogues : undefined,
+        store_cta_text: dramaStoreCta.trim() || undefined,
+        bgm_mood: dramaBgmMood,
         api_key: apiKeyOverride.trim() || undefined,
       });
       const sc = res.scenario || {};
       setDramaTitle(sc.drama_title || "");
       setDramaScenario(sc.scenario_summary || "");
+      if (sc.store_cta_text) setDramaStoreCta(sc.store_cta_text);
+      if (sc.bgm_mood) setDramaBgmMood(sc.bgm_mood);
+      if (Array.isArray(sc.agent_logs)) setDramaAgentLogs(sc.agent_logs);
       const scList = Array.isArray(sc.scenes) ? sc.scenes : [];
       setDramaSubtitles([
         String(scList[0]?.korean_subtitle || sc.hook_0_3s || ""),
@@ -209,7 +229,13 @@ export default function ContentStudioPage() {
         String(scList[2]?.korean_subtitle || ""),
         String(scList[3]?.korean_subtitle || sc.cta_12_15s || ""),
       ]);
-      setNotice("AI 감독이 일상 공감 드라마 시나리오와 4컷 자막을 기획했습니다. 필요하면 수정 후 실사 영상을 생성하세요.");
+      setDramaDialogues([
+        String(scList[0]?.dialogue || scList[0]?.korean_subtitle || ""),
+        String(scList[1]?.dialogue || ""),
+        String(scList[2]?.dialogue || ""),
+        String(scList[3]?.dialogue || ""),
+      ]);
+      setNotice("에이전트 1(시나리오 PD) 기획 및 에이전트 2(품질 검수 디렉터) 심사를 통과한 18초 2막 드라마 대본·2인 대사가 준비되었습니다.");
     } catch (err: any) {
       setShortformError(err?.message || "드라마 시나리오 기획 중 오류가 발생했습니다.");
     } finally {
@@ -222,12 +248,19 @@ export default function ContentStudioPage() {
     setGeneratingShortform(true);
     setShortformError(null);
     setErrorMsg(null);
-    setNotice("실제 판매 상품 이미지를 반영한 드라마·영화형 실사 영상(MP4)을 생성하고 있습니다 (약 40~120초 소요)...");
+    setNotice(
+      dramaDuration >= 14
+        ? "4인 AI 제작팀이 1막+2막(18초) 실사 드라마 촬영 + 2인 한국어 대사 + 피아노 BGM + 루아픽 스토어 엔딩을 마스터링 중입니다 (약 2~3분 소요)..."
+        : "실제 판매 상품 이미지를 반영한 드라마 실사 영상(대사·BGM·루아픽 엔딩 포함)을 촬영 중입니다 (약 1~2분 소요)..."
+    );
     try {
       const res = await api.generateDramaShortform(selectedId, {
         drama_title: dramaTitle.trim() || undefined,
         scenario_text: dramaScenario.trim() || undefined,
         subtitles: dramaSubtitles.some((s) => s.trim()) ? dramaSubtitles : undefined,
+        dialogues: dramaDialogues.some((d) => d.trim()) ? dramaDialogues : undefined,
+        store_cta_text: dramaStoreCta.trim() || undefined,
+        bgm_mood: dramaBgmMood,
         duration_seconds: dramaDuration,
         aspect_ratio: dramaRatio,
         api_key: apiKeyOverride.trim() || undefined,
@@ -246,11 +279,14 @@ export default function ContentStudioPage() {
       const sf = res.shortform || {};
       if (sf.drama_title) setDramaTitle(sf.drama_title);
       if (sf.scenario_summary) setDramaScenario(sf.scenario_summary);
+      if (sf.store_cta_text) setDramaStoreCta(sf.store_cta_text);
+      if (Array.isArray(sf.agent_logs)) setDramaAgentLogs(sf.agent_logs);
       if (Array.isArray(sf.scenes) && sf.scenes.length >= 4) {
         setDramaSubtitles(sf.scenes.slice(0, 4).map((s: any) => String(s?.korean_subtitle || "")));
+        setDramaDialogues(sf.scenes.slice(0, 4).map((s: any) => String(s?.dialogue || "")));
       }
       setNotice(
-        `드라마 실사 숏폼 영상 생성 및 상세페이지 최상단 반영 완료! (엔진: ${sf.engine || "AI Video"})`
+        `4인 에이전트 ${sf.duration_seconds || dramaDuration}초 드라마 실사 숏폼(대사·BGM·루아픽 엔딩) 생성 및 상세페이지 최상단 반영 완료! (${sf.engine || "AI Video"})`
       );
     } catch (err: any) {
       const msg = err?.message || "드라마 실사 숏폼 생성에 실패했습니다. 스마트스토어 라이브가 보류됩니다.";
@@ -1225,11 +1261,9 @@ export default function ContentStudioPage() {
                           undefined
                         }
                         controls
-                        autoPlay
-                        muted
                         loop
                         playsInline
-                        className="w-full max-h-80 rounded-lg mx-auto bg-black"
+                        className="w-full max-h-96 rounded-lg mx-auto bg-black"
                       />
                     ) : (
                       <img
@@ -1299,29 +1333,73 @@ export default function ContentStudioPage() {
                   />
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <label className="block text-[11px] font-semibold text-slate-600">
-                    장면별 자막 (상세페이지 상단 영상에 반영)
+                    장면별 2인 대화 대사(성우 음성) & 화면 자막
                   </label>
                   {[
-                    "장면 1 (오프닝 훅)",
-                    "장면 2 (상품 자연 등장)",
-                    "장면 3 (호기심 반전 대사)",
-                    "장면 4 (여운 엔딩)",
-                  ].map((label, idx) => (
-                    <input
-                      key={idx}
-                      type="text"
-                      value={dramaSubtitles[idx] || ""}
-                      onChange={(e) => {
-                        const next = [...dramaSubtitles];
-                        next[idx] = e.target.value;
-                        setDramaSubtitles(next);
-                      }}
-                      placeholder={`${label} 자막 입력`}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
+                    { label: "1막·장면1 (0~4초 · 주인공 도입)", spk: "주인공" },
+                    { label: "1막·장면2 (4~8초 · 실제 상품 등장)", spk: "주인공" },
+                    { label: "2막·장면3 (8~12초 · 친구 호기심 질문)", spk: "친구" },
+                    { label: "2막·장면4 (12~16초 · 루아픽 추천 유도)", spk: "주인공" },
+                  ].map((item, idx) => (
+                    <div key={idx} className="p-2 rounded-lg bg-white border border-slate-200 space-y-1">
+                      <div className="text-[10px] font-bold text-indigo-600">{item.label}</div>
+                      <input
+                        type="text"
+                        value={dramaDialogues[idx] || ""}
+                        onChange={(e) => {
+                          const next = [...dramaDialogues];
+                          next[idx] = e.target.value;
+                          setDramaDialogues(next);
+                        }}
+                        placeholder={`[${item.spk} 대사] 성우가 말할 자연스러운 한국어 대사`}
+                        className="w-full px-2.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <input
+                        type="text"
+                        value={dramaSubtitles[idx] || ""}
+                        onChange={(e) => {
+                          const next = [...dramaSubtitles];
+                          next[idx] = e.target.value;
+                          setDramaSubtitles(next);
+                        }}
+                        placeholder="화면 하단 요약 자막 (18자 이내)"
+                        className="w-full px-2.5 py-1 rounded border border-slate-200 bg-white text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
                   ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      루아픽 스토어 방문/구매 유도 엔딩 문구
+                    </label>
+                    <input
+                      type="text"
+                      value={dramaStoreCta}
+                      onChange={(e) => setDramaStoreCta(e.target.value)}
+                      placeholder="루아픽 스토어에서 지금 확인하기 →"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      배경음악(BGM) 분위기
+                    </label>
+                    <select
+                      value={dramaBgmMood}
+                      onChange={(e) =>
+                        setDramaBgmMood(e.target.value as "warm_drama" | "cozy_lofi" | "bright_daily")
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+                    >
+                      <option value="warm_drama">따뜻한 K-드라마 피아노</option>
+                      <option value="cozy_lofi">아늑한 저녁 감성 로파이</option>
+                      <option value="bright_daily">산뜻한 일상 어쿠스틱</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1339,9 +1417,8 @@ export default function ContentStudioPage() {
                     onChange={(e) => setDramaDuration(Number(e.target.value))}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700"
                   >
-                    <option value={8}>8초 드라마</option>
-                    <option value={10}>10초 드라마</option>
-                    <option value={12}>12초 드라마</option>
+                    <option value={18}>18초 풀드라마 (2막+대사+BGM+엔딩)</option>
+                    <option value={11}>11초 단편 (1막+대사+BGM+엔딩)</option>
                   </select>
                   <button
                     type="button"
@@ -1352,11 +1429,34 @@ export default function ContentStudioPage() {
                     <Film className="w-3.5 h-3.5" />
                     <span>
                       {generatingShortform
-                        ? "실사 영상 촬영 중 (약 1분)..."
-                        : "드라마 실사 영상 생성 + 상단 반영"}
+                        ? "4인 에이전트 실사 제작 중..."
+                        : "4인 에이전트 실사 드라마 생성"}
                     </span>
                   </button>
                 </div>
+
+                {/* 4-Agent Collaboration & Quality Review Log */}
+                {dramaAgentLogs.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                    <div className="text-[11px] font-bold text-slate-700">
+                      4인 AI 제작·검수 에이전트 협업 로그
+                    </div>
+                    {dramaAgentLogs.map((log, i) => (
+                      <div
+                        key={i}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] flex items-start justify-between gap-2"
+                      >
+                        <div>
+                          <span className="font-bold text-indigo-700">{log.agent}</span>
+                          <div className="text-slate-600 mt-0.5">{log.note}</div>
+                        </div>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px] shrink-0">
+                          {log.score ? `${log.score}점` : log.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3 text-xs pt-1 border-t border-slate-100">

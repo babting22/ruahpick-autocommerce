@@ -60,6 +60,9 @@ class PlanDramaShortformRequest(BaseModel):
     user_concept: str | None = None
     drama_title: str | None = None
     subtitles: list[str] | None = None
+    dialogues: list[str] | None = None
+    store_cta_text: str | None = None
+    bgm_mood: Literal["warm_drama", "cozy_lofi", "bright_daily"] | None = None
     api_key: str | None = None
 
 
@@ -67,7 +70,10 @@ class GenerateDramaShortformRequest(BaseModel):
     drama_title: str | None = None
     scenario_text: str | None = None
     subtitles: list[str] | None = None
-    duration_seconds: int = 8
+    dialogues: list[str] | None = None
+    store_cta_text: str | None = None
+    bgm_mood: Literal["warm_drama", "cozy_lofi", "bright_daily"] = "warm_drama"
+    duration_seconds: int = 18
     aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
     api_key: str | None = None
 
@@ -273,7 +279,10 @@ def plan_drama_shortform_scenario(
         api_key=req.api_key,
         user_concept=req.user_concept,
         custom_subtitles=req.subtitles,
+        custom_dialogues=req.dialogues,
         custom_title=req.drama_title,
+        custom_cta_text=req.store_cta_text,
+        bgm_mood=req.bgm_mood,
     )
     return {
         "product_id": product.id,
@@ -302,7 +311,10 @@ def generate_drama_shortform_video(
             api_key=req.api_key,
             custom_scenario=req.scenario_text,
             custom_subtitles=req.subtitles,
+            custom_dialogues=req.dialogues,
             custom_title=req.drama_title,
+            custom_cta_text=req.store_cta_text,
+            bgm_mood=req.bgm_mood,
             duration_seconds=req.duration_seconds,
             aspect_ratio=req.aspect_ratio,
             extra_reference_images=extra_imgs,
@@ -333,6 +345,9 @@ def generate_drama_shortform_video(
         "drama_title": sf_result.drama_title,
         "curiosity_line": sf_result.curiosity_line,
         "scenario_summary": sf_result.scenario_summary,
+        "store_cta_text": sf_result.store_cta_text,
+        "bgm_mood": sf_result.bgm_mood,
+        "agent_logs": sf_result.agent_logs,
         "gif_url": sf_result.gif_url,
         "gif_local_path": sf_result.gif_local_path,
         "video_url": sf_result.video_url,

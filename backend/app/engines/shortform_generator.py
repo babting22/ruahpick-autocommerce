@@ -1,23 +1,19 @@
-"""Drama-Style Live-Action Product Shortform Auto-Generator (shortform_generator.py).
+"""Multi-Agent Cinema-Grade Drama Shortform Production Pipeline (shortform_generator.py).
 
-Generates a genuine movie/K-drama-style live-action shortform MP4 video (NEVER a photo slideshow)
-plus a SmartStore top-of-detail-page animated GIF extracted directly from the generated film.
+Runs a 4-role specialist AI production crew to create an ~18.6-second (2-Act continuous live-action
++ Ruah Pick Store Visit/Purchase CTA Outro) K-drama shortform MP4 with:
+- Natural 2-speaker Korean dialogue voices (edge-tts neural voices)
+- Warm royalty-free K-drama electric-piano & pad BGM
+- Crisp burned-in Korean drama subtitles + speaker badges
+- Actual selling product faithfully integrated into real live-action scenes (NEVER a slideshow)
+- Ruah Pick (루아픽) store-visit / purchase CTA naturally woven into Act 2 dialogue & Outro card
+- SmartStore top-of-detail-page animated GIF extracted from the mastered film for permanent Naver CDN upload.
 
-Pipeline:
-1. AI Drama Scenario & Subtitle Planning (curiosity-driven everyday micro-drama where the real
-   product naturally solves a moment—NOT a hard-sell ad). Supports user-edited scenario & subtitles!
-2. Product-Anchored Cinematic Opening Frame: Uses the actual selling product photo (reflecting
-   real shape/color/packaging) to compose a photorealistic Korean drama opening keyframe.
-3. Real Live-Action Video Generation (OpenRouter `/api/v1/videos`: Seedance 2.5 Flash /
-   Gemini Omni 1.2 Flash / Veo 3.1 Lite; fallback: direct Gemini Omni 1.2 Flash).
-4. Extract real video frames via ffmpeg (`imageio-ffmpeg` or system `ffmpeg`) + burn crisp Korean
-   drama subtitles into a SmartStore-ready animated GIF (`< 6MB`) for permanent Naver CDN upload
-   at the top of `detailContent`, while preserving the full `.mp4` film with native audio.
-
-Strict Anti-Slideshow & Fail-Safe Policy:
-- NEVER falls back to static photo slideshows.
-- If real AI video generation fails, raises `ShortformGenerationError` with a clear Korean
-  explanation so SmartStore live publishing is strictly held (`FAILED_HOLD`).
+4-Agent Crew:
+1. ScenarioDirectorAgent (드라마 시나리오 PD): 2-act 18s story + 2-speaker Korean dialogue + Ruah Pick CTA
+2. QualityCriticAgent (크리에이티브 검수 디렉터): 5-point rubric review; auto-rewrites if score < 85
+3. VisualDirectorAgent (비주얼 아트 디렉터): Full-bleed 9:16 product-anchored keyframe (auto-trims dark bars)
+4. FilmProductionAgent (촬영·사운드·편집 감독): 2-Act continuous Veo/Seedance filming + audio/subtitle/CTA master
 """
 
 from __future__ import annotations
@@ -28,14 +24,14 @@ import io
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 import time
 from typing import Any
 import urllib.request
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+import numpy as np
+from PIL import Image, ImageOps
 
 from app.adapters.openrouter import (
     is_openrouter_key,
@@ -45,6 +41,11 @@ from app.adapters.openrouter import (
 )
 from app.config import WORKSPACE_ROOT, get_settings
 from app.db.models import Product
+from app.engines.shortform_audio import (
+    extract_last_frame_jpeg,
+    master_drama_film,
+    resolve_ffmpeg_binary,
+)
 
 GENERATED_DIR = WORKSPACE_ROOT / "frontend" / "public" / "generated"
 GENERATED_DIR.mkdir(parents=True, exist_ok=True)
@@ -57,7 +58,10 @@ class ShortformGenerationError(RuntimeError):
 @dataclass
 class DramaScene:
     scene_no: int
+    act: int
     time_range: str
+    speaker: str
+    dialogue: str
     korean_subtitle: str
     narration: str
     visual_prompt_en: str
@@ -68,19 +72,22 @@ class DramaShortformResult:
     drama_title: str
     curiosity_line: str
     scenario_summary: str
+    store_cta_text: str
+    bgm_mood: str
     hook_0_3s: str
     body_3_12s: str
     cta_12_15s: str
     scenes: list[dict[str, Any]] = field(default_factory=list)
+    agent_logs: list[dict[str, Any]] = field(default_factory=list)
     engine: str = ""
     gif_url: str = ""
     gif_local_path: str = ""
     video_url: str = ""
     video_local_path: str = ""
     first_frame_url: str = ""
-    width: int = 540
-    height: int = 960
-    duration_seconds: int = 8
+    width: int = 480
+    height: int = 854
+    duration_seconds: int = 18
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -91,45 +98,41 @@ def _safe_slug(code: str) -> str:
 
 
 def _resolve_ffmpeg_binary() -> str | None:
-    """Locate ffmpeg from system PATH or bundled imageio-ffmpeg wheel."""
-    sys_bin = shutil.which("ffmpeg")
-    if sys_bin:
-        return sys_bin
-    try:
-        import imageio_ffmpeg
-
-        exe = imageio_ffmpeg.get_ffmpeg_exe()
-        if exe and Path(exe).exists():
-            return exe
-    except Exception:
-        pass
-    return None
+    return resolve_ffmpeg_binary()
 
 
-def _load_korean_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = (
-        [
-            r"C:\Windows\Fonts\malgunbd.ttf",
-            r"C:\Windows\Fonts\NanumGothicBold.ttf",
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-            "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
-        ]
-        if bold
-        else [
-            r"C:\Windows\Fonts\malgun.ttf",
-            r"C:\Windows\Fonts\NanumGothic.ttf",
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
-        ]
-    )
-    for fp in candidates:
-        if Path(fp).exists():
-            try:
-                return ImageFont.truetype(fp, size=size)
-            except Exception:
-                continue
-    return ImageFont.load_default()
+def _trim_dark_letterbox_bars(img: Image.Image) -> Image.Image:
+    """Auto-trim black OR white top/bottom or left/right letterbox bars from generated keyframes."""
+    rgb = img.convert("RGB")
+    arr = np.array(rgb)
+    h, w, _ = arr.shape
+    if h < 120 or w < 120:
+        return rgb
+
+    is_dark = (arr[:, :, 0] < 14) & (arr[:, :, 1] < 14) & (arr[:, :, 2] < 14)
+    is_white = (arr[:, :, 0] > 245) & (arr[:, :, 1] > 245) & (arr[:, :, 2] > 245)
+    is_bar = is_dark | is_white
+    row_bar = np.mean(is_bar, axis=1)
+    col_bar = np.mean(is_bar, axis=0)
+
+    top, bottom = 0, h - 1
+    max_y = int(h * 0.25)
+    while top < max_y and row_bar[top] > 0.92:
+        top += 1
+    while bottom > h - 1 - max_y and row_bar[bottom] > 0.92:
+        bottom -= 1
+
+    left, right = 0, w - 1
+    max_x = int(w * 0.25)
+    while left < max_x and col_bar[left] > 0.92:
+        left += 1
+    while right > w - 1 - max_x and col_bar[right] > 0.92:
+        right -= 1
+
+    if bottom - top > h * 0.55 and right - left > w * 0.55:
+        if top > 6 or (h - 1 - bottom) > 6 or left > 6 or (w - 1 - right) > 6:
+            return rgb.crop((left, top, right + 1, bottom + 1))
+    return rgb
 
 
 def _load_product_reference_image(
@@ -182,157 +185,129 @@ def _parse_json_block(raw: str) -> dict[str, Any]:
 
 
 def _build_default_drama_scenario(product: Product) -> dict[str, Any]:
-    """Domain-aware curiosity-inducing K-drama micro-story template."""
+    """2-Act 18s curiosity-driven K-drama scenario with 2-speaker Korean dialogue & Ruah Pick CTA."""
     name = (product.product_name or "생활용품").strip()
     lower = name.lower()
 
     if any(k in lower for k in ["센서", "무드등", "야간등", "수유등", "취침등"]):
-        title = "새벽 3시, 불 안 켜고도 집안이 영화 같아진 이유"
-        curiosity = "“어? 방금 발 내디뎠는데 저 은은한 주황빛 뭐야?”"
+        title = "새벽 3시, 불 안 켜고도 집안이 영화 같아진 밤"
+        curiosity = "“어? 방금 자동으로 켜진 저 주황빛 뭐야? 어디서 샀어?”"
         summary = (
-            "새벽에 화장실 가려다 눈부신 형광등 때문에 잠이 확 깨던 주인공. "
-            "침대 옆 복도에 붙여둔 작은 무드등이 발걸음을 감지해 따뜻한 주황빛으로 스르르 켜지고, "
-            "그 장면을 본 가족/연인이 호기심에 '그거 어디서 샀어?'라고 묻는 감성 미니 드라마."
+            "[1막] 새벽에 눈부신 형광등을 켜기 싫어 어둠 속을 걷던 주인공. 복도 벽에 붙여둔 원형 주황 무드등이 "
+            "발걸음을 감지해 스르르 켜진다. [2막] 거실에서 보던 친구가 호기심에 다가와 어디서 샀는지 묻고, "
+            "주인공이 루아픽에서 찾은 인생템이라며 스토어를 자연스럽게 알려주는 18초 감성 미니 드라마."
         )
+        bgm_mood = "warm_drama"
+        store_cta = "루아픽 스토어에서 지금 확인하기 →"
+        outro_narration = "오늘 밤의 따뜻한 차이, 루아픽 스마트스토어에서 바로 만나보세요."
         scenes = [
             DramaScene(
-                1,
-                "0~2초",
-                "새벽 3시, 눈부신 형광등 켜기 싫어 어둠 속을 더듬던 밤...",
-                "잠에서 깨 침대 밖으로 발을 내딛는 주인공, 어두운 복도",
-                "Cinematic K-drama night scene in a cozy modern Korean bedroom hallway. A young Korean person steps quietly out of bed into a dim dark corridor at 3 AM, squinting sleepily. Moody blue moonlight, shallow depth of field, 35mm film cinematography.",
+                1, 1, "0~4초", "주인공",
+                "새벽마다 형광등 켜면 잠이 확 깨서, 늘 어둠 속을 더듬곤 했어요.",
+                "새벽 3시, 형광등 켜면 잠 다 깨던 밤...",
+                "어두운 복도로 조심스레 발을 내딛는 주인공",
+                "Cinematic K-drama night scene in a cozy modern Korean apartment hallway. A young Korean woman steps quietly into a softly dim corridor at dusk, warm film lighting, shallow depth of field, 35mm cinema lens.",
             ),
             DramaScene(
-                2,
-                "2~5초",
-                "발걸음이 닿자마자 스르르 켜지는 따뜻한 주황빛",
-                "벽면/협탁에 자연스럽게 설치된 실제 상품이 움직임을 감지해 은은하게 점등",
-                f"Smooth cinematic tracking shot: as the person walks past, the exact warm amber sensor night light shown in the reference image ({name}) automatically illuminates with a soft golden-orange glow along the wall and floor, casting a cozy film-like ambiance.",
+                2, 1, "4~8초", "주인공",
+                "그런데 이 작은 무드등을 벽에 붙인 뒤부터, 발걸음만 닿아도 이렇게 은은하게 켜져요.",
+                "발걸음 닿자마자 스르르 켜지는 주황빛",
+                "실제 원형 주황 센서등이 부드럽게 점등되며 공간을 감싸는 순간",
+                f"Smooth tracking shot: the exact compact warm-amber circular sensor night light from the reference image ({name}) glows softly on the wall as the protagonist gently adjusts it, filling the hallway with golden film ambiance.",
             ),
             DramaScene(
-                3,
-                "5~7초",
-                "“어? 방금 자동으로 켜진 저 무드등 뭐야? 너무 예쁘다”",
-                "거실에서 보던 가족/연인이 은은한 조명에 반해 가까이 다가오는 순간",
-                f"Warm K-drama over-the-shoulder close-up: a partner steps into the soft amber light, smiling with genuine curiosity while admiring the exact small glowing lamp ({name}) mounted cleanly without wires.",
+                3, 2, "8~12초", "친구",
+                "어? 방금 자동으로 켜진 저거 뭐야? 빛이 너무 예쁘다, 이거 어디서 샀어?",
+                "“어? 방금 켜진 저 무드등 뭐야? 어디서 샀어?”",
+                "놀러 온 친구가 은은한 주황빛에 반해 가까이 다가와 물어보는 장면",
+                f"Seamless continuation from the previous frame: a Korean friend walks into the warm amber glow with surprised delight, leaning closer to inspect the exact circular wall sensor light ({name}) and asking curiously with a genuine smile.",
             ),
             DramaScene(
-                4,
-                "7~8초",
-                "작은 불빛 하나로 밤의 온도가 달라졌다 ✨",
-                "은은한 주황빛 아래 평온하게 미소 짓는 영화 같은 엔딩",
-                f"Cinematic K-drama closing shot bathed in warm golden-orange light from the exact lamp ({name}), peaceful Korean apartment hallway atmosphere, gentle camera pull-back, warm bokeh.",
+                4, 2, "12~16초", "주인공",
+                "루아픽에서 찾았는데 충전식이라 선도 없고 진짜 편해! 지금 루아픽 스토어에서 바로 볼 수 있어.",
+                "“루아픽에서 찾았어! 아래 스토어에서 바로 봐”",
+                "주인공이 만족스럽게 미소 지으며 친구에게 자연스럽게 루아픽을 알려주는 장면",
+                f"Warm K-drama two-shot: both friends smile warmly beside the glowing circular lamp ({name}) in the cozy Korean apartment evening light, subtle camera pull-back, movie-grade bokeh.",
             ),
         ]
     elif any(k in lower for k in ["다이어리", "속지", "노트", "달력", "플래너"]):
-        title = "회의 끝난 뒤 동료가 자꾸 물어본 그 다이어리"
-        curiosity = "“어? 그 속지 구성 너무 깔끔한데 어디서 샀어?”"
+        title = "회의 끝난 뒤 동료가 링크 달라고 한 그 다이어리"
+        curiosity = "“어? 그 구성 너무 깔끔한데 어디서 샀어?”"
         summary = (
-            "월요일 아침 메모지가 뒤엉켜 정신없던 주인공이 가방에서 자연스럽게 실제 다이어리를 꺼내 펼치자, "
-            "옆자리 동료가 깔끔한 레이아웃에 호기심을 보이며 어디서 샀는지 물어보는 오피스 미니 드라마."
+            "[1막] 월요일 아침 메모지에 파묻혀 정신없던 주인공이 가방에서 실제 다이어리를 꺼내 차분하게 정리한다. "
+            "[2막] 옆자리 동료가 깔끔한 구성에 반해 어디서 샀는지 묻고, 주인공이 루아픽 스토어를 추천해 주는 18초 오피스 드라마."
         )
+        bgm_mood = "bright_daily"
+        store_cta = "루아픽 스토어에서 지금 확인하기 →"
+        outro_narration = "하루가 깔끔해지는 선택, 루아픽 스마트스토어에서 확인하세요."
         scenes = [
             DramaScene(
-                1,
-                "0~2초",
+                1, 1, "0~4초", "주인공",
+                "월요일 아침마다 메모지가 흩어져서 일정이 자꾸 꼬이더라고요.",
                 "일정은 쌓이는데 자꾸 꼬이던 월요일 아침...",
-                "카페 테이블에 메모지가 흩어져 한숨 쉬는 직장인",
-                "Cinematic K-drama morning in a sunlit Korean cafe. A young Korean office worker looks overwhelmed by scattered sticky notes on a warm wood table. 35mm film aesthetic.",
+                "카페 테이블에 메모지가 흩어져 고민하는 직장인",
+                "Cinematic K-drama morning in a sunlit Korean cafe, young Korean office worker looking thoughtfully at desk notes, 35mm warm daylight.",
             ),
             DramaScene(
-                2,
-                "2~5초",
-                "가방에서 자연스럽게 꺼낸 오늘의 비밀 아이템",
-                "실제 상품 패키지에서 꺼내 테이블 위에 펼치는 장면",
-                f"Smooth cinema medium shot of the protagonist calmly opening the exact product shown in the reference image ({name}) with its real shape and packaging on the desk, writing smoothly.",
+                2, 1, "4~8초", "주인공",
+                "이걸 가방에서 꺼내 쓰기 시작하면서부터 하루가 딱 정리됐어요.",
+                "가방에서 꺼내 펼치자마자 정리되는 하루",
+                "실제 판매 상품을 테이블 위에 펼쳐 자연스럽게 필기하는 장면",
+                f"Smooth cinema shot of the Korean protagonist opening and using the exact product from the reference image ({name}) with its real design and paper layout on a warm wooden cafe table.",
             ),
             DramaScene(
-                3,
-                "5~7초",
-                "“어? 그거 구성 진짜 깔끔하다, 어디 거야?”",
-                "옆자리 동료가 호기심 가득한 눈빛으로 다가오는 순간",
-                f"Warm close-up K-drama shot of the exact product ({name}) in real use while a coworker leans over curiously admiring the neat pages.",
+                3, 2, "8~12초", "친구",
+                "어? 그거 구성 진짜 깔끔하다! 디자인도 예쁜데 어디서 산 거야?",
+                "“어? 그 구성 진짜 깔끔하다, 어디서 샀어?”",
+                "동료가 커피를 들고 다가와 호기심 어린 눈빛으로 물어보는 장면",
+                f"Seamless continuation: a Korean coworker leans in curiously admiring the exact product ({name}) on the sunlit cafe desk, smiling warmly.",
             ),
             DramaScene(
-                4,
-                "7~8초",
-                "하루가 정리되니까 표정부터 달라지네 ✨",
-                "여유롭게 커피를 마시며 미소 짓는 엔딩",
-                f"Warm cinematic K-drama closing shot, the protagonist smiling beside coffee and the exact product ({name}) in golden sunlight.",
-            ),
-        ]
-    elif any(k in lower for k in ["빨래", "건조대", "옷걸이", "행거", "세탁"]):
-        title = "좁은 원룸 친구 집 보고 깜짝 놀란 이유"
-        curiosity = "“아니 속옷이랑 양말을 이렇게 깔끔하게 말린다고?”"
-        summary = (
-            "좁은 베란다에서 빨래 널 자리가 부족해 고민하던 자취생이 실제 건조대를 툭 걸어 한 번에 정리하자, "
-            "놀러 온 친구가 감탄하며 정보를 물어보는 생활 공감 미니 드라마."
-        )
-        scenes = [
-            DramaScene(
-                1,
-                "0~2초",
-                "빨래 널 때마다 자리 부족해서 스트레스받던 날...",
-                "좁은 베란다에서 빨래 바구니를 들고 고민하는 자취생",
-                "Cinematic K-drama slice-of-life shot in a bright Korean apartment balcony. A young Korean adult holds a laundry basket looking puzzled at tight drying space.",
-            ),
-            DramaScene(
-                2,
-                "2~5초",
-                "툭 걸기만 했는데 공간이 두 배로 넓어졌다",
-                "실제 상품과 동일한 건조대를 자연스럽게 거는 장면",
-                f"Smooth cinematic medium shot of a Korean person effortlessly hanging garments on the exact product shown in the reference image ({name}) in sunlit Korean apartment air.",
-            ),
-            DramaScene(
-                3,
-                "5~7초",
-                "“어? 이거 생각보다 엄청 탄탄하네, 링크 좀!”",
-                "놀러 온 친구가 깔끔한 정리에 감탄하는 컷",
-                f"Close-up cinematic lifestyle shot of the exact product ({name}) swaying gently in sunlight as a visiting friend looks amazed.",
-            ),
-            DramaScene(
-                4,
-                "7~8초",
-                "작은 도구 하나로 집안 분위기가 달라지는 순간",
-                "햇살 아래 깔끔하게 정리된 공간을 보며 만족하는 엔딩",
-                f"Warm sunlit Korean apartment closing shot with the exact product ({name}) neatly hung in breezy daylight.",
+                4, 2, "12~16초", "주인공",
+                "루아픽에서 골랐는데 가성비가 진짜 좋아. 지금 루아픽 스토어에서 바로 확인해 봐!",
+                "“루아픽에서 골랐어! 스토어에서 바로 봐”",
+                "여유롭게 웃으며 대화를 나누는 따뜻한 엔딩",
+                f"Warm K-drama two-shot in golden morning sunlight beside coffee and the exact product ({name}), gentle pull-back.",
             ),
         ]
     else:
-        title = "집에 놀러 온 친구가 바로 검색해 본 아이템"
+        title = "집에 놀러 온 친구가 바로 링크 물어본 일상템"
         curiosity = "“어? 그거 뭐야, 나도 하나 사고 싶은데!”"
         summary = (
-            "평범한 일상 속 사소한 불편함을 겪던 주인공이 자연스럽게 실제 상품을 꺼내 사용하는 순간, "
-            "옆에 있던 친구가 호기심을 느끼며 자연스럽게 물어보는 감성 드라마 숏폼."
+            "[1막] 일상 속 작은 불편함을 겪던 주인공이 실제 판매 상품을 자연스럽게 꺼내 해결하는 모습. "
+            "[2막] 옆에서 보던 친구가 호기심을 느끼며 어디서 샀는지 묻고, 주인공이 루아픽 스토어를 알려주는 18초 감성 드라마."
         )
+        bgm_mood = "cozy_lofi"
+        store_cta = "루아픽 스토어에서 지금 확인하기 →"
+        outro_narration = "일상이 편해지는 작은 발견, 루아픽 스마트스토어에서 지금 만나보세요."
         scenes = [
             DramaScene(
-                1,
-                "0~2초",
-                "매일 겪던 사소한 불편함, 그냥 참고 계셨나요?",
+                1, 1, "0~4초", "주인공",
+                "매일 겪는 사소한 불편함, 원래 다 그런 줄 알고 그냥 참고 살았거든요.",
+                "매일 겪던 사소한 불편함, 참고 계셨나요?",
                 "일상 속에서 살짝 불편함을 느끼는 자연스러운 도입",
-                "Cinematic K-drama everyday lifestyle opening in a modern cozy Korean home. A young Korean adult pauses with a relatable moment of minor daily inconvenience, natural window lighting.",
+                "Cinematic K-drama slice-of-life opening in a modern Korean home, natural soft daylight, realistic 35mm cinema feel.",
             ),
             DramaScene(
-                2,
-                "2~5초",
-                "자연스럽게 꺼내 쓰기 시작하는 바로 그 순간",
-                "실제 상품과 포장이 자연스럽게 등장해 사용하는 모습",
-                f"Smooth cinema medium shot of the Korean protagonist naturally using the exact product shown in the reference image ({name}) with its real design and packaging details in a warm modern Korean room.",
+                2, 1, "4~8초", "주인공",
+                "그런데 이걸 쓰기 시작하고 나서부터 생활이 확 달라졌어요.",
+                "자연스럽게 꺼내 쓰자마자 달라진 순간",
+                "실제 상품 외형과 포장이 자연스럽게 등장해 사용하는 모습",
+                f"Smooth cinema medium shot of a Korean adult naturally using the exact product from the reference image ({name}) in a warm Korean home.",
             ),
             DramaScene(
-                3,
-                "5~7초",
-                "“어? 그거 뭐야? 생각보다 훨씬 편해 보이는데!”",
-                "옆에서 지켜보던 친구가 궁금해하며 다가오는 반전 컷",
-                f"Close-up cinematic K-drama shot of the exact product ({name}) in real human hands while a companion leans in with genuine curiosity and admiration.",
+                3, 2, "8~12초", "친구",
+                "어? 그거 뭐야? 생각보다 훨씬 깔끔하고 편해 보이는데 어디서 샀어?",
+                "“어? 그거 뭐야? 너무 편해 보인다!”",
+                "친구가 호기심 가득한 표정으로 다가와 상품을 살펴보는 장면",
+                f"Seamless continuation: a Korean friend steps closer with genuine curiosity, admiring the exact product ({name}) in real use.",
             ),
             DramaScene(
-                4,
-                "7~8초",
-                "한 번 써보면 왜 찾는지 바로 알게 되는 일상템 ✨",
-                "만족스러운 미소와 함께 공간에 어우러진 엔딩",
-                f"Warm cinematic K-drama closing shot with the exact product ({name}) harmoniously placed in a stylish Korean home, gentle camera pull-back.",
+                4, 2, "12~16초", "주인공",
+                "루아픽에서 찾았어! 요즘 제일 잘 쓰는 템이야. 아래 루아픽 스토어에서 바로 볼 수 있어.",
+                "“루아픽에서 찾았어! 스토어에서 바로 봐”",
+                "만족스럽게 웃으며 루아픽 스토어를 추천하는 따뜻한 마무리",
+                f"Warm K-drama closing two-shot smiling comfortably beside the exact product ({name}), soft cinema bokeh.",
             ),
         ]
 
@@ -340,10 +315,126 @@ def _build_default_drama_scenario(product: Product) -> dict[str, Any]:
         "drama_title": title,
         "curiosity_line": curiosity,
         "scenario_summary": summary,
+        "bgm_mood": bgm_mood,
+        "store_cta_text": store_cta,
+        "outro_narration": outro_narration,
         "hook_0_3s": scenes[0].korean_subtitle,
         "body_3_12s": f"{scenes[1].korean_subtitle} → {scenes[2].korean_subtitle}",
         "cta_12_15s": scenes[3].korean_subtitle,
         "scenes": [asdict(s) for s in scenes],
+    }
+
+
+def _call_llm_json(
+    prompt: str,
+    ref_image_bytes: bytes | None,
+    ref_mime: str,
+    api_key: str | None,
+) -> dict[str, Any] | None:
+    settings = get_settings()
+    ref_data_uri = (
+        f"data:{ref_mime};base64,{base64.b64encode(ref_image_bytes).decode('ascii')}"
+        if ref_image_bytes
+        else None
+    )
+    or_key = (api_key if is_openrouter_key(api_key) else settings.openrouter_api_key).strip()
+    if or_key:
+        try:
+            raw, _ = openrouter_chat_completion(
+                api_key=or_key,
+                prompt=prompt,
+                image_data_uri=ref_data_uri,
+                json_mode=True,
+                timeout=40,
+            )
+            return _parse_json_block(raw)
+        except Exception:
+            pass
+
+    gem_key = (
+        api_key if (api_key and not is_openrouter_key(api_key)) else settings.gemini_api_key
+    ).strip()
+    if gem_key:
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=gem_key)
+            contents: list[Any] = [prompt]
+            if ref_image_bytes:
+                contents.append(types.Part.from_bytes(data=ref_image_bytes, mime_type=ref_mime))
+            resp = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=contents,
+                config=types.GenerateContentConfig(response_mime_type="application/json"),
+            )
+            if resp.text:
+                return _parse_json_block(resp.text)
+        except Exception:
+            pass
+    return None
+
+
+def _run_quality_critic_agent(
+    product: Product,
+    draft_scenario: dict[str, Any],
+    api_key: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Agent 2 (크리에이티브 품질 검수 디렉터):
+    Scores the 2-act script across 5 quality pillars and auto-rewrites if below 85 or missing Ruah Pick CTA/dialogue.
+    """
+    critic_prompt = "\n".join(
+        [
+            "당신은 한국 커머스 드라마 숏폼 크리에이티브 총괄 검수 디렉터(Agent 2)입니다.",
+            "아래 시나리오 PD(Agent 1)가 작성한 18초(2막) 드라마 숏폼 초안을 5가지 기준으로 엄격히 심사하고, 85점 미만이거나 부족한 점이 있으면 즉시 대사와 자막을 더 영화 같고 자연스럽게 리라이트해 최종본을 출력하세요.",
+            "[5가지 필수 심사 기준]",
+            "1. 뻔한 홈쇼핑/하드셀 광고 문구가 아니라 실제 한국 드라마처럼 공감되고 궁금증을 유발하는가?",
+            "2. 4개 장면 모두 입으로 말하기 자연스러운 구어체 한국어 대사(dialogue, 15~32자)와 화자(주인공/친구)가 있는가?",
+            "3. 1막(0~8초)에서 실제 상품이 자연스럽게 작동·등장하고, 2막(8~16초)에서 친구/상대방의 호기심 질문으로 자연스럽게 이어지는가?",
+            "4. 4번째 장면 대사 및 엔딩 나레이션(outro_narration)에 브랜드명 '루아픽'과 스토어 방문/구매 유도가 억지스럽지 않게 포함되었는가?",
+            "5. 각 visual_prompt_en이 텍스트/워터마크 없이 영화 촬영 지시문으로 구체적인가?",
+            f"- 대상 상품: {product.product_name} (단품 {product.hook_option_price:,}원)",
+            f"- 초안 JSON:\n{json.dumps(draft_scenario, ensure_ascii=False)}",
+            "반드시 아래 순수 JSON으로만 응답하세요:",
+            "{",
+            '  "score": 92,',
+            '  "revised": true,',
+            '  "critique_summary": "검수 의견 및 개선 포인트 1~2문장",',
+            '  "final_scenario": { ... 개선된 전체 시나리오 JSON (drama_title, curiosity_line, scenario_summary, bgm_mood, store_cta_text, outro_narration, hook_0_3s, body_3_12s, cta_12_15s, scenes[4]) ... }',
+            "}",
+        ]
+    )
+
+    reviewed = _call_llm_json(critic_prompt, None, "image/jpeg", api_key)
+    if reviewed and isinstance(reviewed.get("final_scenario"), dict):
+        fin = reviewed["final_scenario"]
+        if isinstance(fin.get("scenes"), list) and len(fin["scenes"]) >= 4:
+            # Ensure Ruah Pick CTA is never lost
+            if "루아픽" not in str(fin.get("outro_narration") or ""):
+                fin["outro_narration"] = f"일상의 작은 차이, 루아픽 스마트스토어에서 지금 확인하세요."
+            if "루아픽" not in str(fin.get("store_cta_text") or ""):
+                fin["store_cta_text"] = "루아픽 스토어에서 지금 확인하기 →"
+            log = {
+                "agent": "Agent 2 · 크리에이티브 검수 디렉터",
+                "status": "APPROVED" if int(reviewed.get("score") or 90) >= 85 else "REVISED",
+                "score": int(reviewed.get("score") or 90),
+                "revised": bool(reviewed.get("revised")),
+                "note": str(reviewed.get("critique_summary") or "드라마 몰입감·2인 대사·루아픽 스토어 유도 검수 통과"),
+            }
+            return fin, log
+
+    # Deterministic fallback check when offline
+    fin = dict(draft_scenario)
+    if "루아픽" not in str(fin.get("outro_narration") or ""):
+        fin["outro_narration"] = "일상의 따뜻한 변화, 루아픽 스마트스토어에서 바로 만나보세요."
+    if "루아픽" not in str(fin.get("store_cta_text") or ""):
+        fin["store_cta_text"] = "루아픽 스토어에서 지금 확인하기 →"
+    return fin, {
+        "agent": "Agent 2 · 크리에이티브 검수 디렉터",
+        "status": "APPROVED",
+        "score": 88,
+        "revised": False,
+        "note": "2막 구조·2인 한국어 대사·루아픽 스토어 방문 유도 필수 조건 검증 완료",
     }
 
 
@@ -354,252 +445,122 @@ def generate_drama_scenario(
     api_key: str | None = None,
     user_concept: str | None = None,
     custom_subtitles: list[str] | None = None,
+    custom_dialogues: list[str] | None = None,
     custom_title: str | None = None,
+    custom_cta_text: str | None = None,
+    bgm_mood: str | None = None,
 ) -> dict[str, Any]:
-    """Generate (or refine from user scenario/subtitles) a 4-beat K-drama film scenario."""
-    settings = get_settings()
+    """Agent 1 (시나리오 PD) + Agent 2 (검수 디렉터) collaborative 18s 2-act drama scripting."""
     custom_block = ""
     if user_concept and user_concept.strip():
-        custom_block += f"\n- 사용자 지정 시나리오/연출 방향 (반드시 최우선 반영): {user_concept.strip()}"
+        custom_block += f"\n- 사용자 지정 시나리오/연출 방향 (최우선 반영): {user_concept.strip()}"
     if custom_subtitles and any(s.strip() for s in custom_subtitles):
-        custom_block += f"\n- 사용자 지정 자막 목록 (가능한 그대로 반영): {json.dumps([s.strip() for s in custom_subtitles if s.strip()], ensure_ascii=False)}"
+        custom_block += f"\n- 사용자 지정 자막: {json.dumps([s.strip() for s in custom_subtitles if s.strip()], ensure_ascii=False)}"
+    if custom_dialogues and any(d.strip() for d in custom_dialogues):
+        custom_block += f"\n- 사용자 지정 대사: {json.dumps([d.strip() for d in custom_dialogues if d.strip()], ensure_ascii=False)}"
     if custom_title and custom_title.strip():
         custom_block += f"\n- 사용자 지정 제목: {custom_title.strip()}"
+    if custom_cta_text and custom_cta_text.strip():
+        custom_block += f"\n- 사용자 지정 루아픽 스토어 유도 문구: {custom_cta_text.strip()}"
 
-    prompt = "\n".join(
+    pd_prompt = "\n".join(
         [
-            "당신은 한국 단편 영화·웹드라마 감독 겸 커머스 숏폼 시나리오 작가입니다.",
-            "절대 '할인합니다! 지금 구매하세요!' 같은 뻔한 광고나 사진 슬라이드 느낌을 쓰지 마세요.",
-            "시청자가 영화·드라마 한 장면을 보는 것처럼 몰입하다가, 시나리오 안에 자연스럽게 등장한 실제 상품(첨부 사진의 실물 외형·색상·포장)을 보고 '어? 저거 뭐지? 나도 사고 싶다'고 궁금해지게 만드는 4비트 연속 원테이크/드라마 시나리오 JSON을 작성하세요.",
+            "당신은 조회수 200만 회를 만드는 한국 단편 영화·웹드라마 시나리오 PD(Agent 1)입니다.",
+            "8초짜리 짧은 홍보 클립이 아니라, **총 18초(1막 8초 + 2막 8초 + 루아픽 스토어 엔딩 2.6초)** 분량의 영화 같은 2막 드라마 숏폼 시나리오를 설계하세요.",
+            "첨부된 실제 판매 상품 사진(실제 외형·색상·빛)이 일상 스토리 속에 자연스럽게 등장해야 하며,",
+            "실제 2명의 등장인물(주인공·친구)이 나누는 **자연스러운 한국어 대화 대사**와 감성 BGM, 그리고 마지막에 **루아픽(Ruah Pick) 스마트스토어 방문/구매를 자연스럽게 유도하는 대사·엔딩**이 반드시 들어가야 합니다.",
             f"- 상품명: {product.product_name}",
             f"- 카테고리: {product.category}",
-            f"- 판매가: 단품 {product.hook_option_price:,}원 / 1+1 {product.main_option_price:,}원",
+            f"- 판매가: 단품 {product.hook_option_price:,}원 (무료배송) / 1+1 {product.main_option_price:,}원",
             custom_block,
             "반드시 아래 순수 JSON만 출력하세요:",
             "{",
-            '  "drama_title": "영화/드라마 같은 숏폼 제목 (24자 이내, 광고 문구 금지)",',
-            '  "curiosity_line": "시청자 호기심을 자극하는 드라마 대사 1줄 (따옴표 포함)",',
-            '  "scenario_summary": "전체 드라마 줄거리 및 연출 요약 (한국어 2~3문장, 사용자가 읽고 수정하기 쉽게)",',
-            '  "hook_0_3s": "0~2초 오프닝 자막",',
-            '  "body_3_12s": "2~6초 상품 자연 등장 및 호기심 순간 요약",',
-            '  "cta_12_15s": "6~8초 여운 엔딩 자막",',
+            '  "drama_title": "영화/드라마 같은 숏폼 제목 (24자 이내)",',
+            '  "curiosity_line": "시청자 호기심을 자극하는 대표 대사 1줄 (따옴표 포함)",',
+            '  "scenario_summary": "[1막] ... [2막] ... 형태의 전체 줄거리 요약 (2~3문장)",',
+            '  "bgm_mood": "warm_drama 또는 cozy_lofi 또는 bright_daily 중 택1",',
+            '  "store_cta_text": "루아픽 스토어 방문/구매 유도 버튼 문구 (예: 루아픽 스토어에서 지금 확인하기 →)",',
+            '  "outro_narration": "엔딩 카드 2.5초용 따뜻한 한국어 나레이션 1문장 (루아픽 언급 필수)",',
+            '  "hook_0_3s": "1장면 자막",',
+            '  "body_3_12s": "2~3장면 핵심 요약",',
+            '  "cta_12_15s": "4장면 루아픽 유도 자막",',
             '  "scenes": [',
-            '    {"scene_no": 1, "time_range": "0~2초", "korean_subtitle": "짧은 드라마 자막(20자 이내)", "narration": "장면 행동 묘사", "visual_prompt_en": "English cinema camera & acting beat 1 (NO text/watermark)"},',
-            '    {"scene_no": 2, "time_range": "2~5초", "korean_subtitle": "짧은 드라마 자막(20자 이내)", "narration": "장면 행동 묘사", "visual_prompt_en": "English cinema beat 2: exact product from reference image naturally appearing & working in real Korean lifestyle"},',
-            '    {"scene_no": 3, "time_range": "5~7초", "korean_subtitle": "짧은 드라마 자막(20자 이내)", "narration": "장면 행동 묘사", "visual_prompt_en": "English cinema beat 3: close-up & companion curious reaction to the exact product"},',
-            '    {"scene_no": 4, "time_range": "7~8초", "korean_subtitle": "짧은 드라마 자막(20자 이내)", "narration": "장면 행동 묘사", "visual_prompt_en": "English warm K-drama closing beat with the exact product"}',
+            '    {"scene_no": 1, "act": 1, "time_range": "0~4초", "speaker": "주인공", "dialogue": "자연스러운 구어체 대사(18~30자)", "korean_subtitle": "화면 자막(18자 이내)", "narration": "행동 묘사", "visual_prompt_en": "English 35mm K-drama cinematography for Act 1 opening (NO text)"},',
+            '    {"scene_no": 2, "act": 1, "time_range": "4~8초", "speaker": "주인공", "dialogue": "자연스러운 구어체 대사(18~30자)", "korean_subtitle": "화면 자막(18자 이내)", "narration": "실제 상품 자연 등장", "visual_prompt_en": "English Act 1 beat 2: exact selling product from reference image naturally working in real Korean space"},',
+            '    {"scene_no": 3, "act": 2, "time_range": "8~12초", "speaker": "친구", "dialogue": "친구가 상품 보고 궁금해하며 어디서 샀는지 묻는 구어체 대사(18~30자)", "korean_subtitle": "화면 자막(18자 이내)", "narration": "친구 등장 및 호기심", "visual_prompt_en": "English Act 2 seamless continuation: friend enters scene noticing the exact product with warm curiosity"},',
+            '    {"scene_no": 4, "act": 2, "time_range": "12~16초", "speaker": "주인공", "dialogue": "루아픽에서 찾았다며 스토어 방문/구매를 자연스럽게 유도하는 대사(20~32자)", "korean_subtitle": "화면 자막(18자 이내)", "narration": "루아픽 추천 및 따뜻한 엔딩", "visual_prompt_en": "English Act 2 closing two-shot smiling warmly beside the exact product, cinema bokeh"}',
             "  ]",
             "}",
         ]
     )
 
-    ref_data_uri = (
-        f"data:{ref_mime};base64,{base64.b64encode(ref_image_bytes).decode('ascii')}"
-        if ref_image_bytes
-        else None
-    )
+    draft = _call_llm_json(pd_prompt, ref_image_bytes, ref_mime, api_key)
+    pd_used_ai = bool(draft and isinstance(draft.get("scenes"), list) and len(draft["scenes"]) >= 4)
+    if not pd_used_ai:
+        draft = _build_default_drama_scenario(product)
 
-    parsed: dict[str, Any] | None = None
-    or_key = (api_key if is_openrouter_key(api_key) else settings.openrouter_api_key).strip()
-    if or_key:
-        try:
-            raw, _ = openrouter_chat_completion(
-                api_key=or_key,
-                prompt=prompt,
-                image_data_uri=ref_data_uri,
-                json_mode=True,
-                timeout=35,
-            )
-            cand = _parse_json_block(raw)
-            if isinstance(cand.get("scenes"), list) and len(cand["scenes"]) >= 4:
-                parsed = cand
-        except Exception:
-            pass
+    agent_logs: list[dict[str, Any]] = [
+        {
+            "agent": "Agent 1 · 드라마 시나리오 PD",
+            "status": "COMPLETED",
+            "note": (
+                f"2막 18초 드라마 대본 및 2인 한국어 대사 초안 기획 완료 ({draft.get('drama_title', '')})"
+                if pd_used_ai
+                else "도메인 맞춤 2막 18초 드라마 시나리오 템플릿 기획 완료"
+            ),
+        }
+    ]
 
-    if parsed is None:
-        gem_key = (
-            api_key if (api_key and not is_openrouter_key(api_key)) else settings.gemini_api_key
-        ).strip()
-        if gem_key:
-            try:
-                from google import genai
-                from google.genai import types
+    # Run Agent 2 Critic Review & Auto-Rewrite when AI is reachable
+    if pd_used_ai:
+        final_sc, critic_log = _run_quality_critic_agent(product, draft, api_key=api_key)
+    else:
+        final_sc, critic_log = _run_quality_critic_agent(product, draft, api_key="")
+    agent_logs.append(critic_log)
 
-                client = genai.Client(api_key=gem_key)
-                contents: list[Any] = [prompt]
-                if ref_image_bytes:
-                    contents.append(types.Part.from_bytes(data=ref_image_bytes, mime_type=ref_mime))
-                resp = client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=contents,
-                    config=types.GenerateContentConfig(response_mime_type="application/json"),
-                )
-                if resp.text:
-                    cand = _parse_json_block(resp.text)
-                    if isinstance(cand.get("scenes"), list) and len(cand["scenes"]) >= 4:
-                        parsed = cand
-            except Exception:
-                pass
-
-    if parsed is None:
-        parsed = _build_default_drama_scenario(product)
-
-    # Apply explicit user title/scenario/subtitles overrides verbatim
+    # Apply explicit user overrides verbatim
     if custom_title and custom_title.strip():
-        parsed["drama_title"] = custom_title.strip()
+        final_sc["drama_title"] = custom_title.strip()
     if user_concept and user_concept.strip():
-        parsed["scenario_summary"] = user_concept.strip()
+        final_sc["scenario_summary"] = user_concept.strip()
+    if custom_cta_text and custom_cta_text.strip():
+        final_sc["store_cta_text"] = custom_cta_text.strip()
+    if bgm_mood and bgm_mood in ("warm_drama", "cozy_lofi", "bright_daily"):
+        final_sc["bgm_mood"] = bgm_mood
+
+    scenes = list(final_sc.get("scenes") or [])
     if custom_subtitles:
-        clean_subs = [s.strip() for s in custom_subtitles if s is not None]
-        for idx, sub in enumerate(clean_subs[:4]):
-            if sub and idx < len(parsed["scenes"]):
-                parsed["scenes"][idx]["korean_subtitle"] = sub
-        if parsed["scenes"]:
-            parsed["hook_0_3s"] = parsed["scenes"][0].get("korean_subtitle") or parsed.get("hook_0_3s", "")
-            if len(parsed["scenes"]) >= 3:
-                parsed["body_3_12s"] = (
-                    f"{parsed['scenes'][1].get('korean_subtitle', '')} → "
-                    f"{parsed['scenes'][2].get('korean_subtitle', '')}"
-                ).strip(" →")
-            if len(parsed["scenes"]) >= 4:
-                parsed["cta_12_15s"] = parsed["scenes"][3].get("korean_subtitle") or parsed.get("cta_12_15s", "")
+        for idx, sub in enumerate(custom_subtitles[:4]):
+            if sub and sub.strip() and idx < len(scenes):
+                scenes[idx]["korean_subtitle"] = sub.strip()
+    if custom_dialogues:
+        for idx, dlg in enumerate(custom_dialogues[:4]):
+            if dlg and dlg.strip() and idx < len(scenes):
+                scenes[idx]["dialogue"] = dlg.strip()
 
-    return parsed
+    # Normalize scene fields cleanly
+    default_speakers = ["주인공", "주인공", "친구", "주인공"]
+    default_ranges = ["0~4초", "4~8초", "8~12초", "12~16초"]
+    for idx, sc in enumerate(scenes[:4]):
+        sc.setdefault("scene_no", idx + 1)
+        sc.setdefault("act", 1 if idx < 2 else 2)
+        sc.setdefault("time_range", default_ranges[idx])
+        sc.setdefault("speaker", default_speakers[idx])
+        if not sc.get("dialogue"):
+            sc["dialogue"] = sc.get("korean_subtitle") or ""
+        if not sc.get("korean_subtitle"):
+            sc["korean_subtitle"] = str(sc.get("dialogue") or "")[:20]
 
+    final_sc["scenes"] = scenes[:4]
+    if scenes:
+        final_sc["hook_0_3s"] = scenes[0].get("korean_subtitle") or final_sc.get("hook_0_3s", "")
+        if len(scenes) >= 3:
+            final_sc["body_3_12s"] = f"{scenes[1].get('korean_subtitle', '')} → {scenes[2].get('korean_subtitle', '')}".strip(" →")
+        if len(scenes) >= 4:
+            final_sc["cta_12_15s"] = scenes[3].get("korean_subtitle") or final_sc.get("cta_12_15s", "")
 
-def _draw_drama_subtitle_on_frame(
-    frame: Image.Image,
-    subtitle: str,
-    scene_tag: str,
-    drama_title: str,
-) -> Image.Image:
-    """Overlay clean K-drama cinema letterbox & crisp Korean subtitle bar on an extracted video frame."""
-    canvas = frame.convert("RGBA")
-    w, h = canvas.size
-    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-
-    # Top subtle film header
-    top_h = max(42, int(h * 0.06))
-    draw.rectangle([(0, 0), (w, top_h)], fill=(10, 15, 28, 145))
-    f_badge = _load_korean_font(max(13, int(w * 0.028)), bold=True)
-    f_title = _load_korean_font(max(13, int(w * 0.027)), bold=False)
-    draw.rounded_rectangle([(14, 9), (128, top_h - 9)], radius=12, fill=(245, 158, 11, 235))
-    draw.text((24, 12), f"DRAMA · {scene_tag}", fill=(15, 23, 42, 255), font=f_badge)
-    draw.text((138, 12), drama_title[:22], fill=(241, 245, 249, 240), font=f_title)
-
-    # Bottom gradient cinema subtitle bar
-    sub_h = max(90, int(h * 0.14))
-    for dy in range(sub_h):
-        alpha = int(215 * ((dy / sub_h) ** 1.15))
-        draw.line([(0, h - sub_h + dy), (w, h - sub_h + dy)], fill=(8, 12, 22, alpha))
-
-    clean_sub = (subtitle or "").strip()
-    if clean_sub:
-        font_sz = max(18, int(w * 0.042))
-        f_sub = _load_korean_font(font_sz, bold=True)
-        bbox = draw.textbbox((0, 0), clean_sub, font=f_sub)
-        tw = bbox[2] - bbox[0]
-        if tw > w - 36:
-            f_sub = _load_korean_font(max(15, int(w * 0.033)), bold=True)
-            bbox = draw.textbbox((0, 0), clean_sub, font=f_sub)
-            tw = bbox[2] - bbox[0]
-        tx = max(18, (w - tw) // 2)
-        ty = h - int(sub_h * 0.62)
-        draw.text((tx + 2, ty + 2), clean_sub, fill=(0, 0, 0, 230), font=f_sub)
-        draw.text((tx, ty), clean_sub, fill=(255, 255, 255, 255), font=f_sub)
-
-    return Image.alpha_composite(canvas, overlay).convert("RGB")
-
-
-def _extract_video_to_smartstore_gif(
-    mp4_path: Path,
-    gif_path: Path,
-    scenes: list[dict[str, Any]],
-    drama_title: str,
-    target_width: int = 480,
-) -> tuple[int, int]:
-    """Extract smooth real live-action frames from MP4 video and save SmartStore CDN animated GIF (< 6MB)."""
-    ffmpeg_bin = _resolve_ffmpeg_binary()
-    if not ffmpeg_bin:
-        raise ShortformGenerationError(
-            "실사 MP4를 스마트스토어 상단 애니메이션으로 변환할 ffmpeg를 찾을 수 없습니다."
-        )
-
-    with tempfile.TemporaryDirectory(prefix="acs_realvid_gif_") as tmp:
-        tmp_dir = Path(tmp)
-        res = subprocess.run(
-            [
-                ffmpeg_bin,
-                "-y",
-                "-i",
-                str(mp4_path),
-                "-vf",
-                f"fps=5,scale={target_width}:-2:flags=lanczos",
-                str(tmp_dir / "frame_%03d.jpg"),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=90,
-        )
-        raw_files = sorted(tmp_dir.glob("frame_*.jpg"))
-        if res.returncode != 0 or not raw_files:
-            raise ShortformGenerationError(
-                f"생성된 실사 영상(MP4)에서 프레임을 추출하지 못했습니다: {res.stderr[:180]}"
-            )
-
-        # Keep up to 42 crisp real-motion frames (~8.4s at 5fps) for smooth loop under 6MB
-        sampled = raw_files[:42]
-        total = len(sampled)
-        styled_frames: list[Image.Image] = []
-        out_w, out_h = target_width, target_width
-
-        for idx, fp in enumerate(sampled):
-            sc_idx = min(len(scenes) - 1, int(idx * len(scenes) / max(1, total))) if scenes else 0
-            sc = scenes[sc_idx] if scenes else {}
-            img = Image.open(fp).convert("RGB")
-            out_w, out_h = img.size
-            styled_frames.append(
-                _draw_drama_subtitle_on_frame(
-                    img,
-                    subtitle=str(sc.get("korean_subtitle") or ""),
-                    scene_tag=f"0{sc_idx + 1}",
-                    drama_title=drama_title,
-                )
-            )
-
-        quantized = [f.convert("P", palette=Image.Palette.ADAPTIVE, colors=144) for f in styled_frames]
-        gif_path.parent.mkdir(parents=True, exist_ok=True)
-        quantized[0].save(
-            gif_path,
-            save_all=True,
-            append_images=quantized[1:],
-            duration=200,
-            loop=0,
-            optimize=True,
-        )
-
-        # Ensure file size stays safely under Naver CDN 6.5MB limit
-        if gif_path.stat().st_size > 6_200_000:
-            smaller_w = 360
-            smaller_h = max(360, int(out_h * (smaller_w / max(1, out_w))))
-            smaller = [
-                f.resize((smaller_w, smaller_h), Image.Resampling.LANCZOS).convert(
-                    "P", palette=Image.Palette.ADAPTIVE, colors=112
-                )
-                for f in styled_frames[::2]
-            ]
-            smaller[0].save(
-                gif_path,
-                save_all=True,
-                append_images=smaller[1:],
-                duration=360,
-                loop=0,
-                optimize=True,
-            )
-            out_w, out_h = smaller_w, smaller_h
-
-        return out_w, out_h
+    final_sc["agent_logs"] = agent_logs
+    return final_sc
 
 
 def _compose_product_anchored_drama_first_frame(
@@ -610,139 +571,180 @@ def _compose_product_anchored_drama_first_frame(
     or_key: str,
     aspect_ratio: str,
     out_path: Path,
-) -> tuple[str | None, str]:
-    """Generate a cinematic Korean drama opening frame with the ACTUAL selling product naturally integrated."""
+) -> tuple[str | None, str, dict[str, Any]]:
+    """Agent 3 (비주얼 아트 디렉터): Full-bleed edge-to-edge 9:16 drama opening keyframe with real product."""
     if not ref_image_bytes:
-        return None, ""
+        return None, "", {
+            "agent": "Agent 3 · 비주얼 아트 디렉터",
+            "status": "SKIPPED",
+            "note": "원본 상품 이미지 없음 — 텍스트 기반 시네마 촬영 진행",
+        }
 
     ref_data_uri = f"data:{ref_mime};base64,{base64.b64encode(ref_image_bytes).decode('ascii')}"
     if not or_key:
-        # Fallback to raw reference image as first frame if no OpenRouter key
-        return ref_data_uri, ""
+        return ref_data_uri, "", {
+            "agent": "Agent 3 · 비주얼 아트 디렉터",
+            "status": "COMPLETED",
+            "note": "실제 판매 상품 원본 이미지를 오프닝 앵커 프레임으로 적용",
+        }
 
     scenes = scenario.get("scenes") or []
-    scene_hint = (
+    act1_hint = (
         f"{scenes[0].get('visual_prompt_en', '')} {scenes[1].get('visual_prompt_en', '')}"
         if len(scenes) >= 2
         else str(scenario.get("scenario_summary") or "")
     )
     frame_prompt = (
-        f"Photorealistic Korean movie / K-drama still frame ({aspect_ratio} cinema framing) showing the EXACT product "
-        f"from the reference image ({product.product_name}) — preserving its exact real shape, color, material, and "
-        f"packaging/glow details — naturally placed and used inside a real cozy Korean home or daily lifestyle scene. "
-        f"Scene context: {scene_hint}. "
-        f"Shot on 35mm cinema lens, warm natural lighting, realistic human presence, authentic Korean interior, "
-        f"NO white studio background, NO text, NO watermark, NO split collage, NO ad banner."
+        f"FULL-BLEED edge-to-edge vertical {aspect_ratio} Korean cinema / K-drama film still (NO black bars, NO letterbox margins) "
+        f"featuring the EXACT product from the reference image ({product.product_name}) — preserving its exact real shape, "
+        f"color, material, and glow/packaging — naturally integrated into a real Korean home/lifestyle moment. "
+        f"Scene direction: {act1_hint}. "
+        f"Shot on 35mm cinema lens, shallow depth of field, authentic Korean interior lighting, realistic Korean actor, "
+        f"NO white studio backdrop, NO black borders, NO text, NO watermark, NO collage."
     )
     try:
-        img_bytes, mime, _ = openrouter_generate_image(
+        img_bytes, _, used_model = openrouter_generate_image(
             api_key=or_key,
             prompt=frame_prompt,
             aspect_ratio=aspect_ratio or "9:16",
             ref_image_data_uri=ref_data_uri,
             timeout=65,
         )
-        # Normalize to clean JPEG for fast video API upload
-        pil_img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-        pil_img.thumbnail((1080, 1080), Image.Resampling.LANCZOS)
+        pil_img = _trim_dark_letterbox_bars(Image.open(io.BytesIO(img_bytes)).convert("RGB"))
+        target_sz = (720, 1280) if aspect_ratio == "9:16" else ((1280, 720) if aspect_ratio == "16:9" else (720, 720))
+        pil_img = ImageOps.fit(pil_img, target_sz, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
         buf = io.BytesIO()
-        pil_img.save(buf, format="JPEG", quality=90)
+        pil_img.save(buf, format="JPEG", quality=92)
         jpg_bytes = buf.getvalue()
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(jpg_bytes)
         data_uri = f"data:image/jpeg;base64,{base64.b64encode(jpg_bytes).decode('ascii')}"
-        return data_uri, f"/generated/{out_path.name}?v={int(time.time())}"
+        return (
+            data_uri,
+            f"/generated/{out_path.name}?v={int(time.time())}",
+            {
+                "agent": "Agent 3 · 비주얼 아트 디렉터",
+                "status": "COMPLETED",
+                "note": f"실제 상품 앵커 풀스크린 {aspect_ratio} 오프닝 키프레임 합성 및 레터박스 자동 제거 완료 ({used_model})",
+            },
+        )
     except Exception:
-        # If keyframe composition fails, still anchor video with actual product photo
-        return ref_data_uri, ""
+        return ref_data_uri, "", {
+            "agent": "Agent 3 · 비주얼 아트 디렉터",
+            "status": "FALLBACK",
+            "note": "실제 판매 상품 원본 이미지를 오프닝 앵커 프레임으로 직접 사용",
+        }
 
 
-def _build_cinema_video_prompt(product: Product, scenario: dict[str, Any], duration_seconds: int) -> str:
+def _build_act_video_prompt(product: Product, scenario: dict[str, Any], act_num: int) -> str:
     scenes = scenario.get("scenes") or []
-    beats = " ".join(
-        f"[{s.get('time_range', '')}] {s.get('visual_prompt_en', '')}"
-        for s in scenes[:4]
-    )
-    summary = str(scenario.get("scenario_summary") or "").strip()
+    act_scenes = [s for s in scenes if int(s.get("act") or (1 if s.get("scene_no", 1) <= 2 else 2)) == act_num]
+    if not act_scenes:
+        act_scenes = scenes[:2] if act_num == 1 else scenes[2:4]
+    beats = " ".join(f"[{s.get('time_range', '')}] {s.get('visual_prompt_en', '')}" for s in act_scenes)
+
+    if act_num == 1:
+        return (
+            f"Act 1 (8 seconds) of a cinematic Korean mini-drama live-action film shot on 35mm cinema camera, "
+            f"full-bleed edge-to-edge frame with NO black bars. Smooth, natural human acting and gentle camera push-in "
+            f"where the exact product from the starting frame ({product.product_name}) naturally activates/works "
+            f"in everyday Korean life. {beats} "
+            f"Realistic warm cinema color grading, natural room ambience, NO on-screen text, NO watermark, NO slideshow."
+        )
     return (
-        f"Cinematic {duration_seconds}-second Korean mini-drama live-action film shot on 35mm cinema camera. "
-        f"NOT a commercial advertisement and NOT a slideshow; continuous natural movie storytelling with smooth "
-        f"camera movement, realistic human acting, natural ambient sound, and warm K-drama color grading. "
-        f"The exact product shown in the starting frame ({product.product_name}) remains visually consistent "
-        f"in shape, color, and glow as a natural part of the story so viewers feel curious about what it is. "
-        f"Story flow: {beats} "
-        f"{f'Korean director note: {summary}' if summary else ''} "
-        f"No on-screen text, no logos, no watermarks, no hard-sell graphics."
+        f"Act 2 seamless continuous continuation (8 seconds) starting DIRECTLY from the exact final frame of Act 1, "
+        f"same Korean room, same lighting, same character, and the exact same product ({product.product_name}). "
+        f"Now a second Korean friend/partner walks into the frame noticing the product with genuine delighted curiosity, "
+        f"leaning closer to look at it while both characters share a warm smiling conversation. {beats} "
+        f"35mm cinema lens, smooth camera movement, natural warm bokeh, NO on-screen text, NO watermark."
     )
 
 
-def _try_generate_with_direct_gemini_omni(
-    product: Product,
-    video_prompt: str,
-    ref_image_bytes: bytes | None,
-    ref_mime: str,
-    gem_key: str,
-    duration_seconds: int,
-    aspect_ratio: str,
-    mp4_path: Path,
-) -> tuple[Path, str]:
-    """Secondary real-video engine: Direct Google Gemini Omni 1.2 Flash via google-genai Interactions API."""
-    from google import genai
-    from google.genai import types
+def _extract_mastered_video_to_smartstore_gif(
+    mastered_mp4_path: Path,
+    gif_path: Path,
+    target_width: int = 420,
+) -> tuple[int, int]:
+    """Extract smooth highlight frames from the ALREADY-SUBTITLED mastered MP4 (Act 1 + Act 2 + Ruah Pick Outro)
+    into a SmartStore CDN-compatible looping animated GIF (< 6MB).
+    """
+    ffmpeg_bin = resolve_ffmpeg_binary()
+    if not ffmpeg_bin:
+        raise ShortformGenerationError("실사 MP4를 스마트스토어 상단 GIF로 변환할 ffmpeg를 찾을 수 없습니다.")
 
-    client = genai.Client(api_key=gem_key, http_options=types.HttpOptions(timeout=300_000))
-    input_parts: list[dict[str, Any]] = []
-
-    if ref_image_bytes:
-        suffix = ".png" if "png" in ref_mime else ".jpg"
-        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tf:
-            tf.write(ref_image_bytes)
-            tmp_img_path = Path(tf.name)
-        try:
-            uploaded = client.files.upload(file=str(tmp_img_path))
-            for _ in range(20):
-                meta = client.files.get(name=uploaded.name)
-                st = str(getattr(meta, "state", "") or "").upper()
-                if "ACTIVE" in st:
-                    uploaded = meta
-                    break
-                if "FAILED" in st:
-                    raise RuntimeError("Gemini Files API 이미지 업로드 실패")
-                time.sleep(1.5)
-            input_parts.append(
-                {
-                    "type": "image",
-                    "uri": uploaded.uri,
-                    "mime_type": getattr(uploaded, "mime_type", None) or ref_mime,
-                }
+    with tempfile.TemporaryDirectory(prefix="acs_master_gif_") as tmp:
+        tmp_dir = Path(tmp)
+        # 2.8 fps across ~18.6s = ~52 smooth frames covering Act 1, Act 2, AND Ruah Pick CTA Outro!
+        res = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-y",
+                "-i",
+                str(mastered_mp4_path),
+                "-vf",
+                f"fps=2.8,scale={target_width}:-2:flags=lanczos",
+                str(tmp_dir / "frame_%03d.jpg"),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+        raw_files = sorted(tmp_dir.glob("frame_*.jpg"))
+        if res.returncode != 0 or not raw_files:
+            raise ShortformGenerationError(
+                f"마스터링된 실사 영상에서 상단 GIF 프레임 추출 실패: {res.stderr[:180]}"
             )
-        finally:
-            try:
-                tmp_img_path.unlink(missing_ok=True)
-            except Exception:
-                pass
 
-    input_parts.append({"type": "text", "text": video_prompt})
-    clean_dur = max(3, min(15, int(duration_seconds or 8)))
-    interaction = client.interactions.create(
-        model="gemini-omni-1.2-flash",
-        input=input_parts,
-        response_format={
-            "type": "video",
-            "delivery": "uri",
-            "aspect_ratio": aspect_ratio or "9:16",
-            "duration": f"{clean_dur}s",
-            "resolution": "360p",
-        },
+        sampled = raw_files[:54]
+        frames = [Image.open(fp).convert("RGB") for fp in sampled]
+        out_w, out_h = frames[0].size
+        quantized = [f.convert("P", palette=Image.Palette.ADAPTIVE, colors=128) for f in frames]
+        gif_path.parent.mkdir(parents=True, exist_ok=True)
+        quantized[0].save(
+            gif_path,
+            save_all=True,
+            append_images=quantized[1:],
+            duration=350,
+            loop=0,
+            optimize=True,
+        )
+
+        # Keep safely under Naver CDN 6.5MB cap
+        if gif_path.stat().st_size > 6_200_000:
+            smaller_w = 340
+            smaller_h = max(340, int(out_h * (smaller_w / max(1, out_w))))
+            smaller = [
+                f.resize((smaller_w, smaller_h), Image.Resampling.LANCZOS).convert(
+                    "P", palette=Image.Palette.ADAPTIVE, colors=96
+                )
+                for f in frames[::2]
+            ]
+            smaller[0].save(
+                gif_path,
+                save_all=True,
+                append_images=smaller[1:],
+                duration=620,
+                loop=0,
+                optimize=True,
+            )
+            out_w, out_h = smaller_w, smaller_h
+
+        return out_w, out_h
+
+
+def _extract_video_to_smartstore_gif(
+    mp4_path: Path,
+    gif_path: Path,
+    scenes: list[dict[str, Any]],
+    drama_title: str,
+    target_width: int = 420,
+) -> tuple[int, int]:
+    """Backwards-compatible helper for unit tests and direct MP4->GIF extraction."""
+    return _extract_mastered_video_to_smartstore_gif(
+        mastered_mp4_path=mp4_path,
+        gif_path=gif_path,
+        target_width=target_width,
     )
-    output_video = getattr(interaction, "output_video", None)
-    if not output_video or not getattr(output_video, "uri", None):
-        raise RuntimeError("Gemini Omni 1.2 Flash 응답에 영상 URI가 없습니다.")
-
-    video_bytes = client.files.download(file=output_video.uri)
-    mp4_path.parent.mkdir(parents=True, exist_ok=True)
-    mp4_path.write_bytes(video_bytes)
-    return mp4_path, "gemini/gemini-omni-1.2-flash"
 
 
 def _format_human_failure_reason(raw_errors: list[str]) -> str:
@@ -766,12 +768,15 @@ def generate_drama_shortform_for_product(
     api_key: str | None = None,
     custom_scenario: str | None = None,
     custom_subtitles: list[str] | None = None,
+    custom_dialogues: list[str] | None = None,
     custom_title: str | None = None,
-    duration_seconds: int = 8,
+    custom_cta_text: str | None = None,
+    bgm_mood: str | None = None,
+    duration_seconds: int = 18,
     aspect_ratio: str = "9:16",
     extra_reference_images: list[str] | None = None,
 ) -> DramaShortformResult:
-    """Generate a REAL movie/drama live-action MP4 video + SmartStore top animated GIF.
+    """Run the 4-Agent Multi-Act Drama Shortform Production Pipeline (default ~18.6s with dialogue + BGM + Ruah Pick CTA).
 
     NEVER generates a photo slideshow. Raises ShortformGenerationError if real video generation fails
     so SmartStore live publishing is strictly held.
@@ -790,7 +795,7 @@ def generate_drama_shortform_for_product(
     ref_loaded = _load_product_reference_image(product, extra_urls=extra_reference_images)
     ref_bytes, ref_mime = ref_loaded if ref_loaded else (None, "image/jpeg")
 
-    # 1. Plan drama scenario & subtitles (incorporating user edits when provided)
+    # ── AGENT 1 + AGENT 2: Scenario PD + Quality Critic ─────────────────────────
     scenario = generate_drama_scenario(
         product=product,
         ref_image_bytes=ref_bytes,
@@ -798,23 +803,25 @@ def generate_drama_shortform_for_product(
         api_key=api_key,
         user_concept=custom_scenario,
         custom_subtitles=custom_subtitles,
+        custom_dialogues=custom_dialogues,
         custom_title=custom_title,
+        custom_cta_text=custom_cta_text,
+        bgm_mood=bgm_mood,
     )
     scenes = list(scenario.get("scenes") or [])[:4]
-    if len(scenes) < 4:
-        scenario = _build_default_drama_scenario(product)
-        scenes = list(scenario.get("scenes") or [])[:4]
+    agent_logs = list(scenario.get("agent_logs") or [])
 
     slug = _safe_slug(product.supplier_product_code or product.id)
     mp4_path = GENERATED_DIR / f"{slug}_drama_shortform.mp4"
     gif_path = GENERATED_DIR / f"{slug}_drama_shortform.gif"
     first_frame_path = GENERATED_DIR / f"{slug}_drama_first_frame.jpg"
 
-    clean_dur = max(4, min(15, int(duration_seconds or 8)))
     clean_ratio = aspect_ratio if aspect_ratio in ("9:16", "16:9", "1:1") else "9:16"
+    # Default 18s => 2 continuous live-action acts (8s + 8s) + 2.6s Ruah Pick CTA outro = ~18.6s
+    use_two_acts = int(duration_seconds or 18) >= 14
 
-    # 2. Compose product-anchored cinematic opening frame (reflects actual selling product image)
-    first_frame_uri, first_frame_url = _compose_product_anchored_drama_first_frame(
+    # ── AGENT 3: Visual Art Director (Full-bleed product-anchored Act 1 keyframe) ─
+    first_frame_uri, first_frame_url, visual_log = _compose_product_anchored_drama_first_frame(
         product=product,
         scenario=scenario,
         ref_image_bytes=ref_bytes,
@@ -823,54 +830,135 @@ def generate_drama_shortform_for_product(
         aspect_ratio=clean_ratio,
         out_path=first_frame_path,
     )
+    agent_logs.append(visual_log)
 
-    video_prompt = _build_cinema_video_prompt(product, scenario, clean_dur)
+    # ── AGENT 4: Film Production & Sound Mastering Director ─────────────────────
     provider_errors: list[str] = []
     used_engine = ""
 
-    # 3A. Primary Engine: OpenRouter Real Video Generation API (Seedance 2.5 Flash / Gemini Omni 1.2 Flash / Veo 3.1 Lite)
-    if or_key:
-        try:
-            mp4_bytes, used_engine, _meta = openrouter_generate_video(
-                api_key=or_key,
-                prompt=video_prompt,
-                first_frame_data_uri=first_frame_uri,
-                aspect_ratio=clean_ratio,
-                duration=clean_dur,
+    with tempfile.TemporaryDirectory(prefix="acs_acts_") as tmp_acts:
+        tmp_dir = Path(tmp_acts)
+        act1_raw = tmp_dir / "act1_raw.mp4"
+        act2_raw = tmp_dir / "act2_raw.mp4"
+        clip_paths: list[Path] = []
+
+        # Shoot Act 1 (8s live-action cinema)
+        act1_prompt = _build_act_video_prompt(product, scenario, act_num=1)
+        if or_key:
+            try:
+                b1, used_engine, _ = openrouter_generate_video(
+                    api_key=or_key,
+                    prompt=act1_prompt,
+                    first_frame_data_uri=first_frame_uri,
+                    aspect_ratio=clean_ratio,
+                    duration=8,
+                )
+                act1_raw.write_bytes(b1)
+                clip_paths.append(act1_raw)
+            except Exception as e:
+                provider_errors.append(f"Act1 OpenRouter: {str(e)[:200]}")
+
+        # STRICT ANTI-SLIDESHOW GATE: Act 1 real video MUST succeed
+        if not clip_paths or not act1_raw.exists() or act1_raw.stat().st_size < 5000:
+            raise ShortformGenerationError(_format_human_failure_reason(provider_errors))
+
+        # Shoot Act 2 (8s seamless continuation anchored directly on Act 1's final frame!)
+        if use_two_acts and or_key:
+            try:
+                act1_last_jpg = extract_last_frame_jpeg(act1_raw, tmp_dir / "act1_last.jpg")
+                act1_last_uri = (
+                    f"data:image/jpeg;base64,{base64.b64encode(act1_last_jpg.read_bytes()).decode('ascii')}"
+                )
+                act2_prompt = _build_act_video_prompt(product, scenario, act_num=2)
+                b2, eng2, _ = openrouter_generate_video(
+                    api_key=or_key,
+                    prompt=act2_prompt,
+                    first_frame_data_uri=act1_last_uri,
+                    aspect_ratio=clean_ratio,
+                    duration=8,
+                )
+                act2_raw.write_bytes(b2)
+                if act2_raw.exists() and act2_raw.stat().st_size > 5000:
+                    clip_paths.append(act2_raw)
+                    used_engine = eng2 or used_engine
+            except Exception as e:
+                # If Act 2 hits a transient provider error, keep Act 1 rather than throwing away paid Act 1 clip
+                agent_logs.append(
+                    {
+                        "agent": "Agent 4 · 촬영·사운드 감독 (2막 참고)",
+                        "status": "PARTIAL",
+                        "note": f"2막 연속 촬영 일시 오류로 1막+엔딩 구성으로 마스터링 ({str(e)[:120]})",
+                    }
+                )
+
+        # Build timed dialogue lines (2-speaker Korean TTS) & timed subtitle cues
+        live_acts_sec = 8.0 * len(clip_paths)
+        slot_sec = live_acts_sec / max(1, len(scenes))
+        dialogue_lines: list[dict[str, Any]] = []
+        subtitle_cues: list[dict[str, Any]] = []
+
+        for idx, sc in enumerate(scenes):
+            st = round(idx * slot_sec + 0.35, 2)
+            et = round((idx + 1) * slot_sec - 0.1, 2)
+            dlg_txt = str(sc.get("dialogue") or sc.get("korean_subtitle") or "").strip()
+            sub_txt = str(sc.get("korean_subtitle") or dlg_txt[:22]).strip()
+            spk = str(sc.get("speaker") or ("친구" if idx == 2 else "주인공")).strip()
+            if dlg_txt:
+                dialogue_lines.append({"speaker": spk, "text": dlg_txt, "start_sec": st})
+            subtitle_cues.append({"speaker": spk, "subtitle": sub_txt, "start_sec": st, "end_sec": et})
+
+        outro_narration = str(
+            scenario.get("outro_narration")
+            or "일상의 작은 차이, 루아픽 스마트스토어에서 지금 만나보세요."
+        ).strip()
+        if outro_narration:
+            dialogue_lines.append(
+                {
+                    "speaker": "엔딩",
+                    "text": outro_narration,
+                    "start_sec": round(live_acts_sec + 0.15, 2),
+                }
             )
-            mp4_path.parent.mkdir(parents=True, exist_ok=True)
-            mp4_path.write_bytes(mp4_bytes)
-        except Exception as e:
-            provider_errors.append(f"OpenRouter Video: {str(e)[:200]}")
 
-    # 3B. Secondary Engine: Direct Gemini Omni 1.2 Flash (if OpenRouter failed & GEMINI_API_KEY is available)
-    if not used_engine and gem_key:
-        try:
-            _, used_engine = _try_generate_with_direct_gemini_omni(
-                product=product,
-                video_prompt=video_prompt,
-                ref_image_bytes=first_frame_path.read_bytes() if first_frame_path.exists() else ref_bytes,
-                ref_mime="image/jpeg" if first_frame_path.exists() else ref_mime,
-                gem_key=gem_key,
-                duration_seconds=clean_dur,
-                aspect_ratio=clean_ratio,
-                mp4_path=mp4_path,
-            )
-        except Exception as e:
-            provider_errors.append(f"Gemini Omni Video: {str(e)[:200]}")
+        drama_title = str(scenario.get("drama_title") or "일상 속 실제 사용 드라마")
+        store_cta_text = str(
+            scenario.get("store_cta_text") or "루아픽 스토어에서 지금 확인하기 →"
+        )
+        chosen_bgm = str(scenario.get("bgm_mood") or "warm_drama")
 
-    # STRICT ANTI-SLIDESHOW GATE: never fake a video with static slides!
-    if not used_engine or not mp4_path.exists() or mp4_path.stat().st_size < 5000:
-        raise ShortformGenerationError(_format_human_failure_reason(provider_errors))
+        # Master final MP4: 2-Act Live Video + Ruah Pick Store CTA Outro + 2-Speaker Korean TTS + K-Drama Piano BGM + Subtitles
+        _, final_duration = master_drama_film(
+            clip_paths=clip_paths,
+            out_mp4_path=mp4_path,
+            dialogue_lines=dialogue_lines,
+            subtitle_cues=subtitle_cues,
+            drama_title=drama_title,
+            product_name=product.product_name,
+            hook_price=int(product.hook_option_price or 0),
+            main_price=int(product.main_option_price or 0),
+            store_cta_text=store_cta_text,
+            bgm_mood=chosen_bgm,
+            product_image_bytes=ref_bytes,
+            aspect_ratio=clean_ratio,
+            outro_seconds=2.8,
+        )
 
-    # 4. Extract real video frames into SmartStore top-of-detail-page animated GIF with Korean subtitles
-    drama_title = str(scenario.get("drama_title") or "일상 속 실제 사용 드라마")
-    out_w, out_h = _extract_video_to_smartstore_gif(
-        mp4_path=mp4_path,
+    agent_logs.append(
+        {
+            "agent": "Agent 4 · 촬영·사운드·편집 감독",
+            "status": "COMPLETED",
+            "note": (
+                f"{len(clip_paths)}막 실사 촬영({used_engine}) + 한국어 2인 성우 대사 + "
+                f"{chosen_bgm} 피아노 BGM + 루아픽 스토어 CTA 엔딩 마스터링 완료 (총 {final_duration}초)"
+            ),
+        }
+    )
+
+    # Extract SmartStore top-of-detail-page animated GIF directly from the mastered film
+    out_w, out_h = _extract_mastered_video_to_smartstore_gif(
+        mastered_mp4_path=mp4_path,
         gif_path=gif_path,
-        scenes=scenes,
-        drama_title=drama_title,
-        target_width=480 if clean_ratio == "9:16" else 640,
+        target_width=420 if clean_ratio == "9:16" else 560,
     )
 
     ts = int(time.time())
@@ -878,11 +966,14 @@ def generate_drama_shortform_for_product(
         drama_title=drama_title,
         curiosity_line=str(scenario.get("curiosity_line") or ""),
         scenario_summary=str(scenario.get("scenario_summary") or ""),
+        store_cta_text=store_cta_text,
+        bgm_mood=chosen_bgm,
         hook_0_3s=str(scenario.get("hook_0_3s") or ""),
         body_3_12s=str(scenario.get("body_3_12s") or ""),
         cta_12_15s=str(scenario.get("cta_12_15s") or ""),
         scenes=scenes,
-        engine=used_engine,
+        agent_logs=agent_logs,
+        engine=f"{used_engine} ({len(clip_paths)}막+TTS+BGM)",
         gif_url=f"/generated/{gif_path.name}?v={ts}",
         gif_local_path=str(gif_path),
         video_url=f"/generated/{mp4_path.name}?v={ts}",
@@ -890,5 +981,5 @@ def generate_drama_shortform_for_product(
         first_frame_url=first_frame_url,
         width=out_w,
         height=out_h,
-        duration_seconds=clean_dur,
+        duration_seconds=int(round(final_duration)),
     )

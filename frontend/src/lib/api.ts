@@ -360,6 +360,15 @@ export interface BuilderState {
     drama_title?: string;
     curiosity_line?: string;
     scenario_summary?: string;
+    store_cta_text?: string;
+    bgm_mood?: "warm_drama" | "cozy_lofi" | "bright_daily";
+    agent_logs?: Array<{
+      agent: string;
+      status: string;
+      score?: number;
+      revised?: boolean;
+      note: string;
+    }>;
     gif_url?: string;
     video_url?: string;
     first_frame_url?: string;
@@ -368,7 +377,10 @@ export interface BuilderState {
     duration_seconds?: number;
     scenes?: Array<{
       scene_no?: number;
+      act?: number;
       time_range?: string;
+      speaker?: string;
+      dialogue?: string;
       korean_subtitle?: string;
       narration?: string;
       visual_prompt_en?: string;
@@ -841,6 +853,9 @@ export const api = {
       user_concept?: string;
       drama_title?: string;
       subtitles?: string[];
+      dialogues?: string[];
+      store_cta_text?: string;
+      bgm_mood?: "warm_drama" | "cozy_lofi" | "bright_daily";
       api_key?: string;
     }
   ) =>
@@ -857,6 +872,9 @@ export const api = {
       drama_title?: string;
       scenario_text?: string;
       subtitles?: string[];
+      dialogues?: string[];
+      store_cta_text?: string;
+      bgm_mood?: "warm_drama" | "cozy_lofi" | "bright_daily";
       duration_seconds?: number;
       aspect_ratio?: "9:16" | "16:9" | "1:1";
       api_key?: string;

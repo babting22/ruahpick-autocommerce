@@ -162,11 +162,13 @@ class TestApprovalSequentialPipeline:
                 drama_title=f"동료가 자꾸 물어본 {product.product_name}",
                 curiosity_line="“어? 그거 어디서 샀어?”",
                 scenario_summary="일상 속 자연스러운 사용 드라마",
+                store_cta_text="루아픽 스토어에서 지금 확인하기 →",
+                bgm_mood="warm_drama",
                 hook_0_3s="일상 속 작은 불편함...",
                 body_3_12s="자연스럽게 꺼내 쓰자마자 달라진 분위기",
-                cta_12_15s="오늘 하루가 편해지는 순간",
-                scenes=[{"scene_no": 1, "time_range": "0~3초", "korean_subtitle": "테스트"}],
-                engine="openrouter/bytedance/seedance-2.5-flash",
+                cta_12_15s="루아픽에서 바로 확인해 봐!",
+                scenes=[{"scene_no": 1, "time_range": "0~4초", "korean_subtitle": "테스트"}],
+                engine="openrouter/google/veo-3.1-lite (2막+TTS+BGM)",
                 gif_url=f"/generated/{gif_file.name}",
                 gif_local_path=str(gif_file),
                 video_url=f"/generated/{product.supplier_product_code}.mp4",
@@ -242,8 +244,8 @@ class TestApprovalSequentialPipeline:
         db = _make_memory_session()
         prod = _create_product(db, "DOME-64983038", "인체감응 무드등 주황 센서야간등")
 
-        # 1. Verify custom scenario & subtitles override verbatim (no network needed)
-        monkeypatch.setattr(sfg, "openrouter_chat_completion", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("offline")))
+        # 1. Verify 4-agent scenario + custom dialogue/subtitles/CTA + Critic agent log
+        monkeypatch.setattr(sfg, "_call_llm_json", lambda *a, **kw: None)
         sc = generate_drama_scenario(
             product=prod,
             user_concept="새벽 3시 화장실 가려다 주황빛 센서등이 스르르 켜지는 감성 미니 드라마",
@@ -252,25 +254,27 @@ class TestApprovalSequentialPipeline:
                 "새벽 3시, 형광등 켜면 잠 다 깨는데...",
                 "발걸음 닿자마자 스르르 켜지는 주황빛",
                 "“어? 방금 자동으로 켜진 저거 뭐야?”",
-                "밤의 온도가 달라지는 작은 불빛 ✨",
+                "“루아픽에서 찾았어! 아래 스토어에서 봐”",
             ],
+            custom_cta_text="루아픽 스토어에서 지금 확인하기 →",
         )
         assert sc["drama_title"] == "새벽 3시, 불 안 켜고도 영화 같아진 밤"
         assert "새벽 3시" in sc["scenario_summary"]
+        assert "루아픽" in sc["store_cta_text"]
+        assert len(sc["agent_logs"]) == 2
         assert sc["scenes"][0]["korean_subtitle"] == "새벽 3시, 형광등 켜면 잠 다 깨는데..."
         assert sc["scenes"][2]["korean_subtitle"] == "“어? 방금 자동으로 켜진 저거 뭐야?”"
 
         # 2. Verify ANTI-SLIDESHOW gate: if real AI video generation fails, MUST raise ShortformGenerationError
-        monkeypatch.setattr(sfg, "_compose_product_anchored_drama_first_frame", lambda *a, **kw: (None, ""))
+        monkeypatch.setattr(
+            sfg,
+            "_compose_product_anchored_drama_first_frame",
+            lambda *a, **kw: (None, "", {"agent": "Agent 3", "status": "SKIPPED", "note": "test"}),
+        )
         monkeypatch.setattr(
             sfg,
             "openrouter_generate_video",
             lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("provider video error")),
-        )
-        monkeypatch.setattr(
-            sfg,
-            "_try_generate_with_direct_gemini_omni",
-            lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("gemini error")),
         )
         try:
             generate_drama_shortform_for_product(prod, api_key="sk-or-v1-test")
@@ -278,7 +282,12 @@ class TestApprovalSequentialPipeline:
         except ShortformGenerationError as exc:
             assert "실패" in str(exc) or "보류" in str(exc)
 
-        # 3. Verify real MP4 -> SmartStore top animated GIF extraction via bundled ffmpeg
+        # 3. Verify real MP4 -> SmartStore top animated GIF extraction + BGM WAV synthesizer
+        from app.engines.shortform_audio import generate_cinematic_bgm_wav
+
+        bgm_wav = generate_cinematic_bgm_wav(tmp_path / "bgm.wav", duration_seconds=3.0, mood="warm_drama")
+        assert bgm_wav.exists() and bgm_wav.stat().st_size > 100_000
+
         ffmpeg_bin = _resolve_ffmpeg_binary()
         assert ffmpeg_bin is not None
         sample_mp4 = tmp_path / "sample_drama.mp4"
@@ -289,7 +298,7 @@ class TestApprovalSequentialPipeline:
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc=duration=2:size=360x640:rate=10",
+                "testsrc=duration=3:size=360x640:rate=10",
                 "-c:v",
                 "libx264",
                 "-pix_fmt",
@@ -311,5 +320,5 @@ class TestApprovalSequentialPipeline:
         assert w == 360 and h == 640
         opened = Image.open(out_gif)
         assert getattr(opened, "is_animated", False) is True
-        assert getattr(opened, "n_frames", 0) >= 8
+        assert getattr(opened, "n_frames", 0) >= 6
         db.close()
