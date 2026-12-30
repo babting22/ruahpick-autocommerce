@@ -598,8 +598,10 @@ def _compose_product_anchored_drama_first_frame(
     )
     is_lighting_item = any(k in (product.product_name or "").lower() for k in ("무드등", "센서등", "야간등", "수유등", "취침등", "조명", "스탠드"))
     lighting_dir = (
-        "DEEP LATE-NIGHT DARKNESS (11 PM midnight): all overhead ceiling lights completely OFF, pitch-dark night sky outside the window, "
-        "deep shadows across the room so the warm amber glow of the small product stands out dramatically as the primary light source. "
+        "AUTHENTIC LATE-NIGHT APARTMENT LIGHTING (11 PM): outside the window and sheer curtains must be a deep dark midnight-navy night sky "
+        "with subtle distant city lights (ZERO daylight through windows/curtains); the single compact warm-amber (~3000K) product emits a rich, "
+        "even 360-degree warm golden-amber halo radiating symmetrically all around it on the wall (NEVER dark/black on one side of the lamp); "
+        "keep the solo Korean woman clearly visible, sharp, and naturally well-illuminated at balanced cinema exposure (NOT a dark silhouette), "
         if is_lighting_item
         else "authentic Korean interior lighting, "
     )
@@ -657,18 +659,21 @@ def _build_act_video_prompt(product: Product, scenario: dict[str, Any], act_num:
         return (
             f"Act 1 (8 seconds) of a Korean lifestyle cinema film shot on 35mm lens, full-bleed vertical frame, "
             f"strictly ONLY ONE solo Korean woman in frame (NEVER a second person). "
-            f"REAL PRODUCT PHYSICS: The single round warm-amber wireless wall light ({product.product_name}) glows in a steady warm orange-amber tone "
-            f"— NEVER change color to white and NEVER dim with hand waves. She taps it cleanly OFF once (light turns completely off cleanly), "
-            f"then turns away and walks smoothly through the doorway toward her bedroom while the camera gently pans/follows her exiting the living room. "
+            f"NIGHTTIME & NATURAL EXPOSURE: Keep the window and sheer curtains in the background dark midnight-navy night with subtle city bokeh "
+            f"(ZERO daylight), keep the solo woman clearly visible and sharp in balanced cinema exposure (NOT a dark silhouette), "
+            f"and keep the single round warm-amber wireless wall light ({product.product_name}) radiating an even 360-degree warm golden halo all around it. "
+            f"REAL PRODUCT PHYSICS: Steady warm honey-amber (~3000K) glow — NEVER change color to white and NEVER dim with hand waves. "
+            f"She taps it cleanly OFF once (light turns completely off cleanly), then turns away and walks smoothly through the doorway "
+            f"toward her bedroom while the camera gently pans/follows her exiting the living room. "
             f"{beats} Authentic Korean home interior, NO text, NO watermark."
         )
     return (
-        f"Act 2 (8 seconds) inside the dim cozy Korean BEDROOM with a neatly made bed prominently visible in frame, "
+        f"Act 2 (8 seconds) inside the dim cozy Korean BEDROOM with a neatly made bed prominently visible in frame and dark night sky outside the window, "
         f"strictly ONLY THE SAME ONE solo Korean woman ALONE (ZERO second person, ZERO friend, ZERO man!). "
         f"She walks alone into the bedroom toward the bed; as she steps near the bed, the SINGLE compact round warm-amber motion-sensor light "
-        f"({product.product_name}) mounted alone on the wall right beside the bed AUTOMATICALLY turns ON with a steady warm amber-orange glow "
-        f"(real motion-sensor feature — NO color change to white, NO hand waving!). She smiles softly and sits down comfortably onto the bed "
-        f"ready to sleep bathed in the warm golden bedside glow. {beats} "
+        f"({product.product_name}) mounted alone on the wall right beside the bed glows steadily in soft warm honey-amber (~3000K, matching Act 1 — "
+        f"NO red color cast, NO color change to white, NO hand waving!). She gently lies down onto the pillow and pulls the white duvet up with a peaceful "
+        f"contented smile under soft, restful, gently dimmed bedside night light (NOT overly bright on the duvet or face). {beats} "
         f"Smooth gentle cinema tracking shot, 35mm depth of field, NO text, NO watermark."
     )
 
