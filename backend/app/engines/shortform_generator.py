@@ -598,11 +598,11 @@ def _compose_product_anchored_drama_first_frame(
     )
     frame_prompt = (
         f"FULL-BLEED edge-to-edge vertical {aspect_ratio} Korean cinema / K-drama film still (NO black bars, NO white bars, NO letterbox margins) "
-        f"featuring ONLY the EXACT product geometry from the reference image ({product.product_name}) — preserving its exact real shape, "
-        f"size, color, material, and glow/packaging. STRICT FIDELITY RULE: NEVER add a lampshade, table stand, power cord, or extra housing "
-        f"that does not exist in the reference photo; mount or place the exact compact product naturally in the scene. "
+        f"featuring ONLY ONE SINGLE unit of the EXACT product geometry from the reference image ({product.product_name}) — preserving its exact real shape, "
+        f"size, color, material, and glow. STRICT FIDELITY RULE: Show ONLY ONE (1) single product unit in the room (NEVER two units side-by-side!), "
+        f"NEVER add a lampshade, table stand, power cord, or extra housing that does not exist in the reference photo; mount or place the single compact product cleanly on the wall/surface. "
         f"Scene direction: {act1_hint}. "
-        f"Shot on 35mm cinema lens, shallow depth of field, authentic Korean interior lighting, realistic Korean adult, "
+        f"Shot on 35mm cinema lens, shallow depth of field, authentic Korean interior lighting, realistic solo Korean woman (NO man unless explicitly requested), "
         f"NO white studio backdrop, NO black borders, NO text, NO watermark, NO collage."
     )
     try:
@@ -656,12 +656,12 @@ def _build_act_video_prompt(product: Product, scenario: dict[str, Any], act_num:
             f"Warm cinematic lighting, authentic Korean home interior, natural subtle human expressions, NO text, NO watermark."
         )
     return (
-        f"Act 2 seamless continuous continuation (8 seconds) starting DIRECTLY from the exact final frame of Act 1, "
-        f"preserving the exact same room, warm lighting, characters, and keeping the EXACT hero product ({product.product_name}) "
-        f"prominently visible and glowing/working in frame throughout the entire shot. "
-        f"Camera smoothly moves closer to highlight the product's warm design and real-life comfort while the couple/person "
-        f"smiles with genuine cozy satisfaction, creating an irresistible desire to own it. {beats} "
-        f"35mm cinema depth of field, NO unrelated props or scene changes, NO text, NO watermark."
+        f"Act 2 (8 seconds) of the same Korean lifestyle cinema film, full-bleed edge-to-edge vertical frame. "
+        f"Keep the EXACT same solo protagonist and ONLY ONE SINGLE unit of the hero product ({product.product_name}) "
+        f"clearly visible and working in frame throughout the shot (NEVER two units side-by-side, NO extra man/characters unless specified). "
+        f"Camera smoothly emphasizes the warm peaceful comfort of using this single product in the new spot, "
+        f"creating a natural 1+1 desire to own one for each room. {beats} "
+        f"35mm cinema depth of field, NO text, NO watermark."
     )
 
 
@@ -869,18 +869,61 @@ def generate_drama_shortform_for_product(
         if not clip_paths or not act1_raw.exists() or act1_raw.stat().st_size < 5000:
             raise ShortformGenerationError(_format_human_failure_reason(provider_errors))
 
-        # Shoot Act 2 (8s seamless continuation anchored directly on Act 1's final frame!)
+        # Shoot Act 2 (8s): either seamless continuation from Act 1's last frame OR
+        # a dedicated Act 2 location keyframe (e.g., Living Room 1 unit -> Bedroom 1 unit for 1+1 storytelling!)
         if use_two_acts and or_key:
             try:
-                act1_last_jpg = extract_last_frame_jpeg(act1_raw, tmp_dir / "act1_last.jpg")
-                act1_last_uri = (
-                    f"data:image/jpeg;base64,{base64.b64encode(act1_last_jpg.read_bytes()).decode('ascii')}"
-                )
                 act2_prompt = _build_act_video_prompt(product, scenario, act_num=2)
+                is_space_change = any(
+                    k in (str(custom_scenario or "") + " " + str(scenario.get("scenario_summary") or ""))
+                    for k in ("침대", "침실", "거실", "공간", "방으로", "이동", "bedroom", "1+1")
+                )
+                act2_anchor_uri: str | None = None
+                if is_space_change and first_frame_path.exists():
+                    # Compose Act 2 second-space keyframe preserving the EXACT same solo protagonist & SINGLE product unit
+                    act2_frame_path = GENERATED_DIR / f"{slug}_drama_act2_frame.jpg"
+                    act2_scenes = [s for s in scenes if int(s.get("act") or (1 if s.get("scene_no", 1) <= 2 else 2)) == 2]
+                    act2_hint = " ".join(str(s.get("visual_prompt_en") or "") for s in act2_scenes)
+                    act2_img_prompt = (
+                        f"FULL-BLEED edge-to-edge vertical {clean_ratio} Korean cinema film still (NO black/white bars). "
+                        f"Keep the EXACT same solo Korean woman (same face, hair, loungewear) from the reference scene, "
+                        f"NOW in a cozy dim Korean bedroom right beside her neatly made bed before sleep. "
+                        f"STRICT PRODUCT RULE: Show ONLY ONE SINGLE compact round warm-amber wireless wall-mounted sensor light "
+                        f"({product.product_name}) mounted alone on the bedroom wall right beside the bed — NEVER two lights side-by-side, "
+                        f"NEVER a lampshade or table stand, NEVER any man or second person in frame! "
+                        f"Scene detail: {act2_hint}. 35mm cinema lens, warm peaceful pre-sleep mood, NO text, NO watermark."
+                    )
+                    try:
+                        act1_ref_uri = (
+                            f"data:image/jpeg;base64,{base64.b64encode(first_frame_path.read_bytes()).decode('ascii')}"
+                        )
+                        img2_bytes, _, _ = openrouter_generate_image(
+                            api_key=or_key,
+                            prompt=act2_img_prompt,
+                            aspect_ratio=clean_ratio,
+                            ref_image_data_uri=act1_ref_uri,
+                            timeout=65,
+                        )
+                        pil2 = _trim_dark_letterbox_bars(Image.open(io.BytesIO(img2_bytes)).convert("RGB"))
+                        target_sz = (720, 1280) if clean_ratio == "9:16" else ((1280, 720) if clean_ratio == "16:9" else (720, 720))
+                        pil2 = ImageOps.fit(pil2, target_sz, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+                        buf2 = io.BytesIO()
+                        pil2.save(buf2, format="JPEG", quality=92)
+                        act2_frame_path.write_bytes(buf2.getvalue())
+                        act2_anchor_uri = f"data:image/jpeg;base64,{base64.b64encode(buf2.getvalue()).decode('ascii')}"
+                    except Exception:
+                        act2_anchor_uri = None
+
+                if not act2_anchor_uri:
+                    act1_last_jpg = extract_last_frame_jpeg(act1_raw, tmp_dir / "act1_last.jpg")
+                    act2_anchor_uri = (
+                        f"data:image/jpeg;base64,{base64.b64encode(act1_last_jpg.read_bytes()).decode('ascii')}"
+                    )
+
                 b2, eng2, _ = openrouter_generate_video(
                     api_key=or_key,
                     prompt=act2_prompt,
-                    first_frame_data_uri=act1_last_uri,
+                    first_frame_data_uri=act2_anchor_uri,
                     aspect_ratio=clean_ratio,
                     duration=8,
                 )
