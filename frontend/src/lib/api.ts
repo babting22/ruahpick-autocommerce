@@ -877,6 +877,8 @@ export const api = {
       bgm_mood?: "warm_drama" | "cozy_lofi" | "bright_daily";
       duration_seconds?: number;
       aspect_ratio?: "9:16" | "16:9" | "1:1";
+      include_dialogue?: boolean;
+      include_subtitles?: boolean;
       api_key?: string;
     }
   ) => {

@@ -257,12 +257,12 @@ export default function ContentStudioPage() {
       const res = await api.generateDramaShortform(selectedId, {
         drama_title: dramaTitle.trim() || undefined,
         scenario_text: dramaScenario.trim() || undefined,
-        subtitles: dramaSubtitles.some((s) => s.trim()) ? dramaSubtitles : undefined,
-        dialogues: dramaDialogues.some((d) => d.trim()) ? dramaDialogues : undefined,
         store_cta_text: dramaStoreCta.trim() || undefined,
         bgm_mood: dramaBgmMood,
         duration_seconds: dramaDuration,
         aspect_ratio: dramaRatio,
+        include_dialogue: false,
+        include_subtitles: false,
         api_key: apiKeyOverride.trim() || undefined,
       });
       setBuilderState(res.builder_state);
@@ -1333,42 +1333,8 @@ export default function ContentStudioPage() {
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <label className="block text-[11px] font-semibold text-slate-600">
-                    장면별 2인 대화 대사(성우 음성) & 화면 자막
-                  </label>
-                  {[
-                    { label: "1막·장면1 (0~4초 · 주인공 도입)", spk: "주인공" },
-                    { label: "1막·장면2 (4~8초 · 실제 상품 등장)", spk: "주인공" },
-                    { label: "2막·장면3 (8~12초 · 친구 호기심 질문)", spk: "친구" },
-                    { label: "2막·장면4 (12~16초 · 루아픽 추천 유도)", spk: "주인공" },
-                  ].map((item, idx) => (
-                    <div key={idx} className="p-2 rounded-lg bg-white border border-slate-200 space-y-1">
-                      <div className="text-[10px] font-bold text-indigo-600">{item.label}</div>
-                      <input
-                        type="text"
-                        value={dramaDialogues[idx] || ""}
-                        onChange={(e) => {
-                          const next = [...dramaDialogues];
-                          next[idx] = e.target.value;
-                          setDramaDialogues(next);
-                        }}
-                        placeholder={`[${item.spk} 대사] 성우가 말할 자연스러운 한국어 대사`}
-                        className="w-full px-2.5 py-1.5 rounded border border-slate-200 bg-slate-50 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                      <input
-                        type="text"
-                        value={dramaSubtitles[idx] || ""}
-                        onChange={(e) => {
-                          const next = [...dramaSubtitles];
-                          next[idx] = e.target.value;
-                          setDramaSubtitles(next);
-                        }}
-                        placeholder="화면 하단 요약 자막 (18자 이내)"
-                        className="w-full px-2.5 py-1 rounded border border-slate-200 bg-white text-[11px] text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-                  ))}
+                <div className="rounded-lg bg-indigo-50/70 border border-indigo-200 px-3 py-2 text-[11px] text-indigo-800">
+                  순수 시네마 모드 적용: TTS 대사·화면 자막 오버레이 없이 <b>100% 풀스크린 실사 영상 + 감성 피아노 BGM + 마지막 루아픽 스토어 엔딩 카드</b>만 깔끔하게 연출합니다.
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1417,8 +1383,8 @@ export default function ContentStudioPage() {
                     onChange={(e) => setDramaDuration(Number(e.target.value))}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700"
                   >
-                    <option value={18}>18초 풀드라마 (2막+대사+BGM+엔딩)</option>
-                    <option value={11}>11초 단편 (1막+대사+BGM+엔딩)</option>
+                    <option value={18}>18초 풀시네마 (2막 실사+BGM+엔딩)</option>
+                    <option value={11}>11초 단편 (1막 실사+BGM+엔딩)</option>
                   </select>
                   <button
                     type="button"

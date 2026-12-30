@@ -75,6 +75,8 @@ class GenerateDramaShortformRequest(BaseModel):
     bgm_mood: Literal["warm_drama", "cozy_lofi", "bright_daily"] = "warm_drama"
     duration_seconds: int = 18
     aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
+    include_dialogue: bool = False
+    include_subtitles: bool = False
     api_key: str | None = None
 
 
@@ -318,6 +320,8 @@ def generate_drama_shortform_video(
             duration_seconds=req.duration_seconds,
             aspect_ratio=req.aspect_ratio,
             extra_reference_images=extra_imgs,
+            include_dialogue=req.include_dialogue,
+            include_subtitles=req.include_subtitles,
         )
     except ShortformGenerationError as exc:
         # Record FAILED state so SmartStore live publish is strictly held until shortform succeeds

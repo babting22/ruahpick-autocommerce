@@ -775,6 +775,8 @@ def generate_drama_shortform_for_product(
     duration_seconds: int = 18,
     aspect_ratio: str = "9:16",
     extra_reference_images: list[str] | None = None,
+    include_dialogue: bool = False,
+    include_subtitles: bool = False,
 ) -> DramaShortformResult:
     """Run the 4-Agent Multi-Act Drama Shortform Production Pipeline (default ~18.6s with dialogue + BGM + Ruah Pick CTA).
 
@@ -926,12 +928,12 @@ def generate_drama_shortform_for_product(
         )
         chosen_bgm = str(scenario.get("bgm_mood") or "warm_drama")
 
-        # Master final MP4: 2-Act Live Video + Ruah Pick Store CTA Outro + 2-Speaker Korean TTS + K-Drama Piano BGM + Subtitles
+        # Master final MP4: pure unobstructed 2-Act live-action cinema + warm piano BGM + minimal Ruah Pick Store CTA outro
         _, final_duration = master_drama_film(
             clip_paths=clip_paths,
             out_mp4_path=mp4_path,
-            dialogue_lines=dialogue_lines,
-            subtitle_cues=subtitle_cues,
+            dialogue_lines=dialogue_lines if include_dialogue else [],
+            subtitle_cues=subtitle_cues if include_subtitles else [],
             drama_title=drama_title,
             product_name=product.product_name,
             hook_price=int(product.hook_option_price or 0),
@@ -940,16 +942,19 @@ def generate_drama_shortform_for_product(
             bgm_mood=chosen_bgm,
             product_image_bytes=ref_bytes,
             aspect_ratio=clean_ratio,
-            outro_seconds=2.8,
+            outro_seconds=2.6,
+            enable_dialogue_tts=include_dialogue,
+            enable_subtitles=include_subtitles,
         )
 
+    audio_tag = "대사+자막+BGM" if (include_dialogue or include_subtitles) else "순수 시네마+BGM+루아픽 엔딩"
     agent_logs.append(
         {
             "agent": "Agent 4 · 촬영·사운드·편집 감독",
             "status": "COMPLETED",
             "note": (
-                f"{len(clip_paths)}막 실사 촬영({used_engine}) + 한국어 2인 성우 대사 + "
-                f"{chosen_bgm} 피아노 BGM + 루아픽 스토어 CTA 엔딩 마스터링 완료 (총 {final_duration}초)"
+                f"{len(clip_paths)}막 풀스크린 실사 촬영({used_engine}) + {chosen_bgm} 피아노 BGM + "
+                f"루아픽 스토어 CTA 엔딩 마스터링 완료 ({audio_tag}, 총 {final_duration}초)"
             ),
         }
     )
@@ -973,7 +978,7 @@ def generate_drama_shortform_for_product(
         cta_12_15s=str(scenario.get("cta_12_15s") or ""),
         scenes=scenes,
         agent_logs=agent_logs,
-        engine=f"{used_engine} ({len(clip_paths)}막+TTS+BGM)",
+        engine=f"{used_engine} ({len(clip_paths)}막+BGM)",
         gif_url=f"/generated/{gif_path.name}?v={ts}",
         gif_local_path=str(gif_path),
         video_url=f"/generated/{mp4_path.name}?v={ts}",

@@ -504,9 +504,14 @@ def master_drama_film(
     product_image_bytes: bytes | None = None,
     aspect_ratio: str = "9:16",
     outro_seconds: float = 2.6,
+    enable_dialogue_tts: bool = False,
+    enable_subtitles: bool = False,
 ) -> tuple[Path, float]:
-    """Concatenate multi-act live-action clips + Ruah Pick CTA outro, overlay Korean subtitles,
-    and mix Korean 2-speaker neural dialogue TTS + warm K-drama piano BGM into final MP4.
+    """Concatenate multi-act live-action clips + clean Ruah Pick CTA outro with cinematic BGM.
+
+    Clean cinema mode by default (enable_dialogue_tts=False, enable_subtitles=False):
+    pure unobstructed live-action movie footage + natural ambience + warm K-drama piano BGM
+    + minimal Ruah Pick store CTA closing card at the end.
     """
     ffmpeg_bin = resolve_ffmpeg_binary()
     if not ffmpeg_bin:
@@ -692,37 +697,42 @@ def master_drama_film(
         live_acts_sec = 8.0 * len(clip_paths)
         total_duration = live_acts_sec + outro_seconds
 
-        # 4. Generate warm K-drama BGM WAV + timed Korean 2-speaker neural dialogue WAV
+        # 4. Generate warm K-drama BGM WAV (dialogue TTS strictly opt-in, off by default)
         bgm_wav = generate_cinematic_bgm_wav(
             tmp_dir / "bgm.wav",
             duration_seconds=total_duration + 0.5,
             mood=bgm_mood,
         )
-        dialogue_wav = build_dialogue_audio_track(
-            dialogue_lines=dialogue_lines,
-            total_duration=total_duration,
-            out_wav_path=tmp_dir / "dialogue.wav",
+        dialogue_wav = (
+            build_dialogue_audio_track(
+                dialogue_lines=dialogue_lines,
+                total_duration=total_duration,
+                out_wav_path=tmp_dir / "dialogue.wav",
+            )
+            if enable_dialogue_tts and dialogue_lines
+            else None
         )
 
-        # 5. Render transparent PNG subtitle/CTA overlay plates for each timed cue
+        # 5. Render subtitle overlay plates ONLY when explicitly enabled (off by default for pure cinema look)
         overlay_plates: list[tuple[Path, float, float]] = []
-        for idx, cue in enumerate(subtitle_cues):
-            st = float(cue.get("start_sec", 0.0))
-            et = float(cue.get("end_sec", st + 3.5))
-            if st >= live_acts_sec:
-                continue
-            et = min(et, live_acts_sec - 0.05)
-            plate_png = render_subtitle_overlay_png(
-                width=vid_w,
-                height=vid_h,
-                subtitle=str(cue.get("subtitle") or ""),
-                speaker=str(cue.get("speaker") or ""),
-                drama_title=drama_title,
-                show_store_badge=(st >= live_acts_sec * 0.55),
-                store_cta_badge=f"루아픽 스토어 · {hook_price:,}원 무료배송",
-                out_png_path=tmp_dir / f"sub_{idx:02d}.png",
-            )
-            overlay_plates.append((plate_png, st, et))
+        if enable_subtitles and subtitle_cues:
+            for idx, cue in enumerate(subtitle_cues):
+                st = float(cue.get("start_sec", 0.0))
+                et = float(cue.get("end_sec", st + 3.5))
+                if st >= live_acts_sec:
+                    continue
+                et = min(et, live_acts_sec - 0.05)
+                plate_png = render_subtitle_overlay_png(
+                    width=vid_w,
+                    height=vid_h,
+                    subtitle=str(cue.get("subtitle") or ""),
+                    speaker=str(cue.get("speaker") or ""),
+                    drama_title=drama_title,
+                    show_store_badge=(st >= live_acts_sec * 0.55),
+                    store_cta_badge=f"루아픽 스토어 · {hook_price:,}원 무료배송",
+                    out_png_path=tmp_dir / f"sub_{idx:02d}.png",
+                )
+                overlay_plates.append((plate_png, st, et))
 
         # 6. Final FFmpeg Master Pass: overlays + BGM + Korean dialogue + soft ambient audio
         cmd = [ffmpeg_bin, "-y", "-i", str(base_concat), "-i", str(bgm_wav)]
@@ -755,7 +765,7 @@ def master_drama_film(
         else:
             v_map = cur_v
 
-        # Audio mix: soft ambient (0.20) + warm piano BGM (0.26) + crisp Korean dialogue (1.25)
+        # Audio mix: clean cinema balance — natural live ambience + warm K-drama piano BGM
         if dlg_input_idx is not None:
             filter_chains.append("[0:a]volume=0.20[amb]")
             filter_chains.append("[1:a]volume=0.26[bgm]")
@@ -764,8 +774,8 @@ def master_drama_film(
                 "[amb][bgm][dlg]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]"
             )
         else:
-            filter_chains.append("[0:a]volume=0.25[amb]")
-            filter_chains.append("[1:a]volume=0.45[bgm]")
+            filter_chains.append("[0:a]volume=0.45[amb]")
+            filter_chains.append("[1:a]volume=0.58[bgm]")
             filter_chains.append(
                 "[amb][bgm]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]"
             )
