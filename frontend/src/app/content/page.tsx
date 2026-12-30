@@ -26,10 +26,20 @@ import {
   api,
   BuilderSectionMeta,
   BuilderState,
+  getLiveApiBase,
   ProductContentData,
   ProductItem,
 } from "@/lib/api";
 import { downloadDetailPagePng } from "@/lib/detailPngExporter";
+import {
+  pollRuahPickSnsJob,
+  queueRuahPickSnsUpload,
+  RuahPickSnsJobStatus,
+  sanitizeSnsTags,
+  sanitizeSnsTitle,
+  SNS_CHANNELS,
+  SnsChannelId,
+} from "@/lib/snsPublisher";
 
 const API_KEY_STORAGE = "acs_gemini_api_key_override";
 
@@ -90,6 +100,21 @@ export default function ContentStudioPage() {
   const [generatingShortform, setGeneratingShortform] = useState(false);
   const [shortformError, setShortformError] = useState<string | null>(null);
 
+  // 4-Channel SNS Auto-Upload state (YouTube · Instagram · TikTok · Facebook via PC Auto-Worker)
+  const [snsChannels, setSnsChannels] = useState<SnsChannelId[]>([
+    "youtube",
+    "instagram",
+    "tiktok",
+    "facebook",
+  ]);
+  const [snsTitle, setSnsTitle] = useState("");
+  const [snsDesc, setSnsDesc] = useState("");
+  const [snsTags, setSnsTags] = useState("#루아픽 #생활꿀템 #자취필수템 #추천템");
+  const [snsPublishing, setSnsPublishing] = useState(false);
+  const [snsError, setSnsError] = useState<string | null>(null);
+  const [snsJobStatus, setSnsJobStatus] = useState<RuahPickSnsJobStatus | null>(null);
+  const snsSectionRef = useRef<HTMLDivElement | null>(null);
+
   const isSmartStoreRegistered = (p: ProductItem) =>
     Boolean(p.specs?.["스마트스토어원상품번호"] || p.specs?.["스마트스토어상품번호"]);
 
@@ -124,12 +149,12 @@ export default function ContentStudioPage() {
     api.getProducts().then((list) => {
       setProducts(list);
       const unregistered = list.filter((p) => !isSmartStoreRegistered(p));
-      const pool = unregistered.length > 0 ? unregistered : list;
       if (unregistered.length === 0 && list.length > 0) {
-        setShowRegistered(false);
-        setSelectedId("");
-      } else if (pool.length > 0) {
-        const preferred = pool.find((p) => p.has_content) || pool[0];
+        setShowRegistered(true);
+        const preferred = list.find((p) => p.has_content) || list[0];
+        setSelectedId(preferred.id);
+      } else if (unregistered.length > 0) {
+        const preferred = unregistered.find((p) => p.has_content) || unregistered[0];
         setSelectedId(preferred.id);
       }
     });
@@ -163,6 +188,25 @@ export default function ContentStudioPage() {
         setDramaScenario(tsf?.scenario_summary || sfScript.scenario_summary || "");
         setDramaStoreCta(tsf?.store_cta_text || "루아픽 스토어에서 지금 확인하기 →");
         if (tsf?.bgm_mood) setDramaBgmMood(tsf.bgm_mood);
+
+        // Pre-fill 4-channel SNS upload fields cleanly (no #Shorts/#쇼츠/#숏츠, Ruah Pick brand)
+        const curProd = products.find((p) => p.id === selectedId);
+        const baseTitle = sanitizeSnsTitle(
+          tsf?.drama_title || sfScript.drama_title || curProd?.product_name || ""
+        );
+        setSnsTitle(baseTitle);
+        const ctaLine =
+          tsf?.store_cta_text || "루아픽 스토어에서 지금 확인해 보세요!";
+        const prodLine = curProd?.product_name
+          ? `${curProd.product_name}\n${tsf?.curiosity_line ? `${tsf.curiosity_line}\n\n` : ""}${ctaLine}\n루아픽 스마트스토어: https://smartstore.naver.com/`
+          : ctaLine;
+        setSnsDesc(prodLine);
+        const rawTags = Array.isArray(sfScript.hashtags) && sfScript.hashtags.length
+          ? sfScript.hashtags.join(" ")
+          : "#루아픽 #생활꿀템 #추천템 #자취필수템";
+        setSnsTags(sanitizeSnsTags(`${rawTags} #루아픽`));
+        setSnsError(null);
+        setSnsJobStatus(null);
         setDramaAgentLogs(Array.isArray(tsf?.agent_logs) ? tsf.agent_logs : []);
         const scenes = Array.isArray(tsf?.scenes)
           ? tsf.scenes
@@ -277,6 +321,12 @@ export default function ContentStudioPage() {
           : prev
       );
       const sf = res.shortform || {};
+      if (sf.drama_title) setSnsTitle(sanitizeSnsTitle(sf.drama_title));
+      if (sf.curiosity_line || selectedProduct?.product_name) {
+        setSnsDesc(
+          `${selectedProduct?.product_name || ""}\n${sf.curiosity_line ? `${sf.curiosity_line}\n\n` : ""}${sf.store_cta_text || dramaStoreCta}`
+        );
+      }
       if (sf.drama_title) setDramaTitle(sf.drama_title);
       if (sf.scenario_summary) setDramaScenario(sf.scenario_summary);
       if (sf.store_cta_text) setDramaStoreCta(sf.store_cta_text);
@@ -307,6 +357,84 @@ export default function ContentStudioPage() {
       );
     } finally {
       setGeneratingShortform(false);
+    }
+  };
+
+  // Poll PC worker 4-channel SNS upload status while active
+  useEffect(() => {
+    if (!snsJobStatus?.id) return;
+    if (snsJobStatus.status === "published") return;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await pollRuahPickSnsJob(snsJobStatus.id);
+        if (next) {
+          setSnsJobStatus(next);
+          if (next.status === "published") {
+            const doneCount = Object.values(next.publishResults || {}).filter(
+              (r) => r?.status === "done"
+            ).length;
+            setNotice(
+              `루아픽 숏폼 SNS 업로드 완료 (${doneCount}/${next.selectedChannels.length || snsChannels.length}개 채널 성공)`
+            );
+          }
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [snsJobStatus?.id, snsJobStatus?.status, snsChannels.length]);
+
+  const toggleSnsChannel = (ch: SnsChannelId) => {
+    setSnsChannels((prev) =>
+      prev.includes(ch) ? prev.filter((c) => c !== ch) : [...prev, ch]
+    );
+  };
+
+  const handleUploadShortformToSns = async (publishNow: boolean) => {
+    if (!selectedId || !selectedProduct) return;
+    const tsf = builderState?.top_shortform as Record<string, any> | undefined;
+    const videoUrl = String(tsf?.video_url || "").trim();
+    const videoLocalPath = String(tsf?.video_local_path || "").trim();
+    if (!videoUrl && !videoLocalPath) {
+      setSnsError("먼저 위에서 [4인 에이전트 실사 드라마 생성]으로 MP4 숏폼을 생성해 주세요.");
+      return;
+    }
+    if (!snsChannels.length) {
+      setSnsError("업로드할 SNS 채널을 1개 이상 선택해 주세요.");
+      return;
+    }
+    setSnsPublishing(true);
+    setSnsError(null);
+    setErrorMsg(null);
+    try {
+      const queued = await queueRuahPickSnsUpload({
+        productId: selectedId,
+        productName: selectedProduct.product_name,
+        videoUrl,
+        videoLocalPath,
+        liveApiBase: getLiveApiBase(),
+        title: snsTitle || tsf?.drama_title || selectedProduct.product_name,
+        description: snsDesc,
+        tags: snsTags,
+        channels: snsChannels,
+        publishNow,
+      });
+      setSnsJobStatus({
+        id: queued.reviewId,
+        status: queued.status,
+        selectedChannels: [...snsChannels],
+        publishResults: {},
+      });
+      setNotice(
+        publishNow
+          ? `🚀 루아픽 숏폼 ${snsChannels.length}개 SNS 채널 즉시 업로드 요청 완료! PC 무인 워커가 5초 내 자동 업로드를 시작합니다.`
+          : `📋 워크스튜디오 최종 검수·발행실로 전송 완료! 검수실(review.html)에서 미리보기 후 발행하실 수 있습니다.`
+      );
+    } catch (err: any) {
+      setSnsError(err?.message || "SNS 업로드 요청 중 오류가 발생했습니다.");
+    } finally {
+      setSnsPublishing(false);
     }
   };
 
@@ -814,12 +942,19 @@ export default function ContentStudioPage() {
           </button>
 
           <button
-            onClick={() => handleGenerate(true)}
-            disabled={generating || !selectedId}
+            type="button"
+            onClick={() => {
+              snsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }}
+            disabled={!selectedId}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50 ml-auto"
           >
             <Send className="w-4 h-4" />
-            <span>SNS 웹훅 발행</span>
+            <span>
+              {builderState?.top_shortform?.video_url
+                ? "SNS 4채널 업로드"
+                : "숏폼·SNS 업로드로 이동"}
+            </span>
           </button>
         </div>
       </div>
@@ -1291,6 +1426,186 @@ export default function ContentStudioPage() {
                     </div>
                   </div>
                 )}
+
+              {/* 4-Channel SNS Auto-Upload Box (YouTube · Instagram · TikTok · Facebook) */}
+              <div
+                ref={snsSectionRef}
+                className="rounded-xl bg-gradient-to-br from-indigo-50/80 via-white to-sky-50/70 border border-indigo-200 p-3.5 space-y-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-bold text-indigo-950">
+                    <Send className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>4채널 SNS 자동 업로드 (YouTube · Instagram · TikTok · Facebook)</span>
+                  </div>
+                  <a
+                    href="https://babting22.github.io/work-studio/review.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline"
+                  >
+                    <span>발행 이력·검수실</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                {/* Channel Toggles */}
+                <div className="flex flex-wrap gap-1.5">
+                  {SNS_CHANNELS.map((ch) => {
+                    const active = snsChannels.includes(ch.id);
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => toggleSnsChannel(ch.id)}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-all ${
+                          active
+                            ? `${ch.badgeClass} shadow-xs ring-1 ring-indigo-300`
+                            : "bg-white text-slate-400 border-slate-200 hover:text-slate-600"
+                        }`}
+                      >
+                        {active ? "✓ " : "+ "}
+                        {ch.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Title, Description, Hashtags */}
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                      업로드 제목 (#Shorts/#쇼츠 자동 제외)
+                    </label>
+                    <input
+                      type="text"
+                      value={snsTitle}
+                      onChange={(e) => setSnsTitle(e.target.value)}
+                      placeholder="예: 새벽 3시, 불 안 켜고도 집안이 아늑해진 이유"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                      본문 설명 · 구매 링크
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={snsDesc}
+                      onChange={(e) => setSnsDesc(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs leading-relaxed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                      해시태그
+                    </label>
+                    <input
+                      type="text"
+                      value={snsTags}
+                      onChange={(e) => setSnsTags(e.target.value)}
+                      placeholder="#루아픽 #생활꿀템 #자취필수템"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                </div>
+
+                {snsError && (
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-2 text-[11px] text-rose-700 font-semibold">
+                    {snsError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleUploadShortformToSns(true)}
+                    disabled={
+                      snsPublishing ||
+                      !snsChannels.length ||
+                      !(builderState?.top_shortform?.video_url || (builderState?.top_shortform as any)?.video_local_path)
+                    }
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs font-bold hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 shadow-sm"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {snsPublishing
+                        ? "업로드 큐 전송 중..."
+                        : `선택 ${snsChannels.length}개 SNS 채널 즉시 업로드`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUploadShortformToSns(false)}
+                    disabled={
+                      snsPublishing ||
+                      !snsChannels.length ||
+                      !(builderState?.top_shortform?.video_url || (builderState?.top_shortform as any)?.video_local_path)
+                    }
+                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white border border-indigo-200 text-indigo-700 text-xs font-bold hover:bg-indigo-50 disabled:opacity-50"
+                  >
+                    <span>검수실에 보내기</span>
+                  </button>
+                </div>
+
+                {!(builderState?.top_shortform?.video_url || (builderState?.top_shortform as any)?.video_local_path) && (
+                  <div className="text-[11px] text-slate-500">
+                    ※ 아래 [4인 에이전트 실사 드라마 생성] 버튼으로 MP4 숏폼을 먼저 생성하면 4채널 SNS 업로드 버튼이 활성화됩니다.
+                  </div>
+                )}
+
+                {/* Live Per-Channel Upload Status */}
+                {snsJobStatus && (
+                  <div className="rounded-lg bg-white border border-indigo-200 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-indigo-900">
+                        실시간 업로드 현황 ({snsJobStatus.status === "published" ? "발행 완료" : snsJobStatus.status === "publishing" ? "PC 워커 업로드 중…" : snsJobStatus.status === "approved" ? "PC 워커 대기 중 (5초 내 시작)" : "검수실 등록됨"})
+                      </span>
+                      <span className="text-slate-400 font-mono text-[10px]">
+                        {snsJobStatus.publishedLabel || snsJobStatus.updatedLabel || ""}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(snsJobStatus.selectedChannels.length ? snsJobStatus.selectedChannels : snsChannels).map((chId) => {
+                        const info = SNS_CHANNELS.find((c) => c.id === chId);
+                        const r = snsJobStatus.publishResults?.[chId];
+                        const st = r?.status || (snsJobStatus.status === "pending_review" ? "waiting" : "queued");
+                        return (
+                          <div
+                            key={chId}
+                            className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 flex items-center justify-between gap-1 text-[11px]"
+                          >
+                            <span className="font-semibold text-slate-700 truncate">
+                              {info?.shortLabel || chId}
+                            </span>
+                            {st === "done" ? (
+                              r?.url ? (
+                                <a
+                                  href={r.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-emerald-700 font-bold hover:underline shrink-0"
+                                >
+                                  ✅ 보기 ↗
+                                </a>
+                              ) : (
+                                <span className="text-emerald-700 font-bold shrink-0">✅ 완료</span>
+                              )
+                            ) : st === "error" ? (
+                              <span className="text-rose-600 font-bold truncate" title={r?.error || r?.message || "오류"}>
+                                ❌ 실패
+                              </span>
+                            ) : st === "uploading" ? (
+                              <span className="text-indigo-600 font-bold shrink-0">업로드 중…</span>
+                            ) : (
+                              <span className="text-slate-400 shrink-0">대기</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Editable Drama Scenario & Subtitles Form */}
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3 text-xs">
