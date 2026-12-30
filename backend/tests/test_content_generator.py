@@ -285,3 +285,49 @@ class TestContentGeneratorPhase2:
         assert client.find_existing_origin_product_no("DOME-66177151", "아무 제목") == 13911172747
         assert client.find_existing_origin_product_no("OTHER-999", "USB 무드등 가습기 충전식가습기 탁상가습기 데스크가습기") == 13911172747
         assert client.find_existing_origin_product_no("OTHER-999", "완전히 새로운 무선 청소기") is None
+
+    def test_openrouter_video_402_falls_back_to_lower_cost_model_with_silent_audio(self, monkeypatch):
+        """고가 모델(Veo)이 잔액 부족(HTTP 402)을 반환해도 저비용 720p 모델로 자동 폴백하고 generate_audio=False를 전달해야 함."""
+        from app.adapters import openrouter as or_mod
+
+        called_payloads: list[dict] = []
+
+        def fake_request_json(url, api_key, payload=None, method="GET", timeout=45):
+            if method == "POST":
+                called_payloads.append(dict(payload or {}))
+                if payload and payload.get("model") == "google/veo-3.1-lite":
+                    raise RuntimeError("HTTP 402: Insufficient credits for veo-3.1-lite reserve")
+                return {
+                    "id": "vid_test_123",
+                    "status": "completed",
+                    "urls": ["https://example.invalid/test.mp4"],
+                }
+            return {"id": "vid_test_123", "status": "completed", "urls": ["https://example.invalid/test.mp4"]}
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b"FAKE_MP4_DATA" * 600
+
+        monkeypatch.setattr(or_mod, "_openrouter_request_json", fake_request_json)
+        monkeypatch.setattr(or_mod.urllib.request, "urlopen", lambda req, timeout=90: _FakeResp())
+
+        video_bytes, engine, meta = or_mod.openrouter_generate_video(
+            api_key="sk-or-v1-test",
+            prompt="Calm Korean living room with warm mood light",
+            aspect_ratio="9:16",
+            duration=8,
+        )
+        assert len(video_bytes) > 5000
+        assert engine == "openrouter/x-ai/grok-imagine-video-1.5-lite"
+        assert len(called_payloads) == 2
+        assert called_payloads[0]["model"] == "google/veo-3.1-lite"
+        assert called_payloads[0]["generate_audio"] is False
+        assert called_payloads[1]["model"] == "x-ai/grok-imagine-video-1.5-lite"
+        assert called_payloads[1]["generate_audio"] is False
+        assert meta["resolution"] == "720p"

@@ -24,11 +24,12 @@ OPENROUTER_APP_TITLE = "RuahPick Auto-Commerce Studio"
 
 DEFAULT_OPENROUTER_VIDEO_MODELS: tuple[tuple[str, str], ...] = (
     ("google/veo-3.1-lite", "720p"),
-    ("google/veo-3.1-fast", "720p"),
-    ("x-ai/grok-imagine-video", "720p"),
-    ("alibaba/happywan", "720p"),
+    ("x-ai/grok-imagine-video-1.5-lite", "720p"),
+    ("google/gemini-omni-1.2-flash", "720p"),
     ("bytedance/seedance-2.6-flash", "720p"),
-    ("google/gemini-omni-1.2-flash", "360p"),
+    ("alibaba/happywan", "720p"),
+    ("x-ai/grok-imagine-video", "720p"),
+    ("google/veo-3.1-fast", "720p"),
 )
 
 
@@ -358,11 +359,16 @@ def openrouter_generate_video(
     clean_duration = max(4, min(15, int(duration or 8)))
     safe_prompt = _sanitize_video_prompt_for_safety(prompt)
     errors: list[str] = []
+    saw_402 = False
 
     for model_id, resolution in candidates:
         dur_for_model = clean_duration
         if "veo-3.1" in model_id:
             dur_for_model = 8 if clean_duration >= 7 else (6 if clean_duration >= 5 else 4)
+        elif "happywan" in model_id or "wan-3.0" in model_id:
+            dur_for_model = max(2, min(7, clean_duration))
+        elif model_id == "x-ai/grok-imagine-video":
+            dur_for_model = max(1, min(6, clean_duration))
 
         payload: dict[str, Any] = {
             "model": model_id,
@@ -371,6 +377,10 @@ def openrouter_generate_video(
             "resolution": resolution,
             "aspect_ratio": aspect_ratio or "9:16",
         }
+        # Disable redundant model audio where supported — our mastering engine mixes custom K-drama piano BGM,
+        # cutting Veo 3.1 Lite / Grok video cost by ~40% and reducing OpenRouter pre-auth credit holds!
+        if any(k in model_id for k in ("veo-3.1", "grok-imagine-video-1.5-lite")):
+            payload["generate_audio"] = False
         if first_frame_data_uri:
             payload["frame_images"] = [
                 {
@@ -468,8 +478,14 @@ def openrouter_generate_video(
                     "OpenRouter API 키가 유효하지 않습니다(HTTP 401). OPENROUTER_API_KEY를 확인해 주세요."
                 ) from exc
             if "HTTP 402" in err_s:
-                raise RuntimeError(
-                    "OpenRouter 크레딧 잔액이 부족합니다(HTTP 402). https://openrouter.ai/settings/credits 에서 충전해 주세요."
-                ) from exc
+                # Higher-reserve models (e.g., Veo 3.1) may reject low balances with HTTP 402 while
+                # lower-cost 720p models (e.g., Grok 1.5 Lite / Gemini Omni / Seedance) still fit comfortably.
+                saw_402 = True
+                continue
 
+    if saw_402:
+        raise RuntimeError(
+            "OpenRouter 크레딧 잔액이 모든 영상 모델 최소 기준보다 부족합니다(HTTP 402). "
+            "https://openrouter.ai/settings/credits 에서 충전해 주세요."
+        )
     raise RuntimeError(f"OpenRouter 실사 영상 생성 실패 — {' / '.join(errors[:3])}")
