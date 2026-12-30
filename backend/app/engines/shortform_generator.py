@@ -933,6 +933,14 @@ def generate_drama_shortform_for_product(
         )
         chosen_bgm = str(scenario.get("bgm_mood") or "warm_drama")
 
+        # Prefer the cinema-grade opening frame (or clean studio hero cut) for the luxury outro card
+        # instead of raw wholesale supplier photos with hands/phones/watermarks.
+        outro_thumb_bytes = (
+            first_frame_path.read_bytes()
+            if first_frame_path.exists()
+            else ref_bytes
+        )
+
         # Master final MP4: pure unobstructed 2-Act live-action cinema + warm piano BGM + minimal Ruah Pick Store CTA outro
         _, final_duration = master_drama_film(
             clip_paths=clip_paths,
@@ -945,7 +953,7 @@ def generate_drama_shortform_for_product(
             main_price=int(product.main_option_price or 0),
             store_cta_text=store_cta_text,
             bgm_mood=chosen_bgm,
-            product_image_bytes=ref_bytes,
+            product_image_bytes=outro_thumb_bytes,
             aspect_ratio=clean_ratio,
             outro_seconds=2.6,
             enable_dialogue_tts=include_dialogue,

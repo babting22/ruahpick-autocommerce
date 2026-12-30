@@ -358,6 +358,113 @@ def render_subtitle_overlay_png(
     return out_png_path
 
 
+def load_korean_serif_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Load refined Korean editorial serif font (NanumMyeongjo / KoPubBatang / NotoSerif)."""
+    candidates = (
+        [
+            r"C:\Windows\Fonts\NanumMyeongjoBold.ttf",
+            r"C:\Windows\Fonts\KoPubBatangBold.ttf",
+            "/usr/share/fonts/truetype/nanum/NanumMyeongjoBold.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
+        ]
+        if bold
+        else [
+            r"C:\Windows\Fonts\NanumMyeongjo.ttf",
+            r"C:\Windows\Fonts\KoPubBatangMedium.ttf",
+            r"C:\Windows\Fonts\KoPubBatangLight.ttf",
+            r"C:\Windows\Fonts\NotoSerifKR-VF.ttf",
+            "/usr/share/fonts/truetype/nanum/NanumMyeongjo.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+        ]
+    )
+    for fp in candidates:
+        if Path(fp).exists():
+            try:
+                return ImageFont.truetype(fp, size=size)
+            except Exception:
+                continue
+    return load_korean_font(size, bold=bold)
+
+
+def load_korean_light_sans(size: int, medium: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Load sleek editorial Korean sans-serif (NotoSansKR / Malgun Semilight / NanumGothic)."""
+    candidates = (
+        [
+            r"C:\Windows\Fonts\NotoSansKR-Medium.ttf",
+            r"C:\Windows\Fonts\NanumGothic.ttf",
+            r"C:\Windows\Fonts\malgun.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc",
+            "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+        ]
+        if medium
+        else [
+            r"C:\Windows\Fonts\NotoSansKR-Regular.ttf",
+            r"C:\Windows\Fonts\malgunsl.ttf",
+            r"C:\Windows\Fonts\NanumGothicLight.ttf",
+            r"C:\Windows\Fonts\malgun.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+        ]
+    )
+    for fp in candidates:
+        if Path(fp).exists():
+            try:
+                return ImageFont.truetype(fp, size=size)
+            except Exception:
+                continue
+    return load_korean_font(size, bold=False)
+
+
+def load_luxury_latin_serif(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    for fp in (
+        r"C:\Windows\Fonts\georgia.ttf",
+        r"C:\Windows\Fonts\cambria.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+    ):
+        if Path(fp).exists():
+            try:
+                return ImageFont.truetype(fp, size=size)
+            except Exception:
+                continue
+    return load_korean_serif_font(size, bold=False)
+
+
+def clean_editorial_product_name(raw_name: str) -> str:
+    """Strip noisy wholesale/SEO keyword repetition for refined luxury editorial display."""
+    import re
+
+    t = re.sub(r"\[[^\]]+\]", " ", raw_name or "")
+    t = re.sub(r"\([^)]+\)", " ", t)
+    tokens = [w.strip() for w in re.split(r"\s+", t) if w.strip()]
+    # Deduplicate overlapping compound SEO suffixes (e.g., 무드등 / 센서야간등 / 충전식센서등 / 센서무드등)
+    picked: list[str] = []
+    seen_roots: set[str] = set()
+    roots = ("무드등", "센서등", "야간등", "가습기", "다이어리", "건조대", "옷걸이", "넥워머", "텀블러", "멀티탭")
+    for tok in tokens:
+        matched_root = next((r for r in roots if r in tok), None)
+        if matched_root:
+            if matched_root in seen_roots:
+                continue
+            seen_roots.add(matched_root)
+        elif tok in picked:
+            continue
+        picked.append(tok)
+        if len(" ".join(picked)) >= 18 or len(picked) >= 4:
+            break
+    cleaned = " ".join(picked).strip()
+    return cleaned[:24] if cleaned else (raw_name or "루아픽 셀렉션")[:22]
+
+
+def _make_rounded_image(img: Image.Image, radius: int) -> Image.Image:
+    rgba = img.convert("RGBA")
+    mask = Image.new("L", rgba.size, 0)
+    mdraw = ImageDraw.Draw(mask)
+    mdraw.rounded_rectangle([(0, 0), (rgba.width - 1, rgba.height - 1)], radius=radius, fill=255)
+    out = Image.new("RGBA", rgba.size, (0, 0, 0, 0))
+    out.paste(rgba, (0, 0), mask)
+    return out
+
+
 def render_ruahpick_cta_outro_image(
     bg_frame_path: Path,
     product_image_bytes: bytes | None,
@@ -368,97 +475,170 @@ def render_ruahpick_cta_outro_image(
     width: int,
     height: int,
     out_jpg_path: Path,
+    drama_title: str = "",
 ) -> Path:
-    """Create a polished Ruah Pick branded store-visit & purchase CTA closing frame."""
-    bg = ImageOps.fit(Image.open(bg_frame_path).convert("RGB"), (width, height), method=Image.Resampling.LANCZOS)
-    bg = bg.filter(ImageFilter.GaussianBlur(radius=14))
-    dark = Image.new("RGBA", (width, height), (8, 13, 26, 175))
-    canvas = Image.alpha_composite(bg.convert("RGBA"), dark)
+    """Create a quiet-luxury editorial closing frame (Aesop / Tamburins / cinema lookbook aesthetic).
+
+    No chunky navy card, no bright yellow border, no neon green button, no wholesale SEO spam.
+    """
+    import io
+
+    bg = ImageOps.fit(
+        Image.open(bg_frame_path).convert("RGB"),
+        (width, height),
+        method=Image.Resampling.LANCZOS,
+    )
+    bg = bg.filter(ImageFilter.GaussianBlur(radius=24))
+
+    # Rich warm charcoal-espresso vertical cinema gradient overlay (full-bleed)
+    grad = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    gdraw = ImageDraw.Draw(grad)
+    for y in range(height):
+        t = y / max(1, height - 1)
+        alpha = int(172 + 46 * (t ** 1.2))
+        gdraw.line([(0, y), (width, y)], fill=(14, 12, 10, alpha))
+    canvas = Image.alpha_composite(bg.convert("RGBA"), grad)
     draw = ImageDraw.Draw(canvas)
 
-    # Center card
-    card_w = int(width * 0.86)
-    card_h = int(height * 0.62)
-    cx0 = (width - card_w) // 2
-    cy0 = (height - card_h) // 2
-    draw.rounded_rectangle(
-        [(cx0, cy0), (cx0 + card_w, cy0 + card_h)],
-        radius=30,
-        fill=(15, 23, 42, 232),
-        outline=(251, 191, 36, 140),
-        width=2,
+    champagne = (226, 206, 174, 255)
+    champagne_soft = (226, 206, 174, 145)
+    ivory = (250, 246, 238, 255)
+    warm_muted = (206, 198, 187, 235)
+    espresso = (24, 20, 17, 255)
+
+    # Delicate 1px inset editorial hairline frame
+    pad_x = int(width * 0.055)
+    pad_y = int(height * 0.036)
+    draw.rectangle(
+        [(pad_x, pad_y), (width - pad_x, height - pad_y)],
+        outline=(226, 206, 174, 72),
+        width=1,
     )
 
-    f_brand = load_korean_font(max(18, int(width * 0.032)), bold=True)
-    f_name = load_korean_font(max(24, int(width * 0.044)), bold=True)
-    f_price = load_korean_font(max(28, int(width * 0.052)), bold=True)
-    f_sub = load_korean_font(max(18, int(width * 0.030)), bold=False)
-    f_btn = load_korean_font(max(22, int(width * 0.038)), bold=True)
+    is_vertical = height >= width
+    f_wordmark = load_luxury_latin_serif(max(20, int(width * 0.032)))
+    f_kicker = load_luxury_latin_serif(max(11, int(width * 0.017)))
+    f_editorial = load_korean_serif_font(max(26, int(width * 0.044)), bold=False)
+    f_pname = load_korean_light_sans(max(18, int(width * 0.029)), medium=False)
+    f_price = load_korean_light_sans(max(20, int(width * 0.031)), medium=True)
+    f_bundle = load_korean_light_sans(max(15, int(width * 0.022)), medium=False)
+    f_btn = load_korean_light_sans(max(19, int(width * 0.029)), medium=True)
+    f_foot = load_luxury_latin_serif(max(11, int(width * 0.017)))
 
-    # Brand pill
-    brand_txt = "RUAH PICK · 루아픽 공식 스마트스토어"
-    bb = draw.textbbox((0, 0), brand_txt, font=f_brand)
-    draw.text(((width - (bb[2] - bb[0])) // 2, cy0 + 34), brand_txt, fill=(251, 191, 36, 255), font=f_brand)
+    # 1. Top luxury wordmark: R U A H   P I C K
+    cursor_y = int(height * (0.095 if is_vertical else 0.08))
+    wordmark = "R  U  A  H    P  I  C  K"
+    wb = draw.textbbox((0, 0), wordmark, font=f_wordmark)
+    draw.text(((width - (wb[2] - wb[0])) // 2, cursor_y), wordmark, fill=champagne, font=f_wordmark)
+    cursor_y += (wb[3] - wb[1]) + 18
 
-    # Actual product photo card inside outro
-    cursor_y = cy0 + 84
+    # Hairline accent bar
+    draw.line([(width // 2 - 22, cursor_y), (width // 2 + 22, cursor_y)], fill=champagne_soft, width=1)
+    cursor_y += 14
+
+    kicker = "CURATED  LIVING  OBJECT"
+    kb = draw.textbbox((0, 0), kicker, font=f_kicker)
+    draw.text(((width - (kb[2] - kb[0])) // 2, cursor_y), kicker, fill=champagne_soft, font=f_kicker)
+    cursor_y += (kb[3] - kb[1]) + int(height * (0.045 if is_vertical else 0.035))
+
+    # 2. Softly rounded clean editorial product visual (no harsh white frame, subtle shadow)
     if product_image_bytes:
         try:
-            import io
-
+            thumb_side = int(min(width * 0.54, height * (0.31 if is_vertical else 0.34)))
             pimg = ImageOps.fit(
                 Image.open(io.BytesIO(product_image_bytes)).convert("RGB"),
-                (int(card_w * 0.56), int(card_w * 0.56)),
+                (thumb_side, thumb_side),
                 method=Image.Resampling.LANCZOS,
             )
-            px0 = (width - pimg.width) // 2
-            canvas.paste(pimg, (px0, cursor_y))
-            draw = ImageDraw.Draw(canvas)
-            draw.rectangle(
-                [(px0, cursor_y), (px0 + pimg.width, cursor_y + pimg.height)],
-                outline=(255, 255, 255, 160),
-                width=3,
+            rounded = _make_rounded_image(pimg, radius=22)
+            px0 = (width - thumb_side) // 2
+
+            # Soft dark elevation shadow behind product frame
+            shadow = Image.new("RGBA", (thumb_side + 40, thumb_side + 40), (0, 0, 0, 0))
+            sdraw = ImageDraw.Draw(shadow)
+            sdraw.rounded_rectangle(
+                [(20, 24), (thumb_side + 20, thumb_side + 24)],
+                radius=24,
+                fill=(0, 0, 0, 120),
             )
-            cursor_y += pimg.height + 28
+            shadow = shadow.filter(ImageFilter.GaussianBlur(radius=14))
+            canvas.alpha_composite(shadow, (px0 - 20, cursor_y - 16))
+            canvas.alpha_composite(rounded, (px0, cursor_y))
+            draw = ImageDraw.Draw(canvas)
+            # Subtle warm champagne 1px rim
+            draw.rounded_rectangle(
+                [(px0, cursor_y), (px0 + thumb_side - 1, cursor_y + thumb_side - 1)],
+                radius=22,
+                outline=(226, 206, 174, 85),
+                width=1,
+            )
+            cursor_y += thumb_side + int(height * (0.042 if is_vertical else 0.03))
         except Exception:
             cursor_y += 24
 
-    # Product title (wrapped up to 2 lines)
-    short_title = (product_name or "루아픽 추천 상품").strip()[:34]
-    title_lines = _wrap_korean_text(short_title, f_name, card_w - 60, draw)
-    for tl in title_lines:
-        tb = draw.textbbox((0, 0), tl, font=f_name)
-        draw.text(((width - (tb[2] - tb[0])) // 2, cursor_y), tl, fill=(255, 255, 255, 255), font=f_name)
-        cursor_y += int(f_name.size * 1.35)
+    # 3. Poetic serif headline (drama_title)
+    poetic_headline = (drama_title or "당신의 일상에 머무는 가장 따뜻한 빛").strip()[:28]
+    head_lines = _wrap_korean_text(poetic_headline, f_editorial, int(width * 0.78), draw)
+    for hl in head_lines:
+        hb = draw.textbbox((0, 0), hl, font=f_editorial)
+        draw.text(((width - (hb[2] - hb[0])) // 2, cursor_y), hl, fill=ivory, font=f_editorial)
+        cursor_y += int(f_editorial.size * 1.48)
 
     cursor_y += 14
-    price_txt = f"단품 {hook_price:,}원 · 무료배송"
+    draw.line([(width // 2 - 16, cursor_y), (width // 2 + 16, cursor_y)], fill=(226, 206, 174, 95), width=1)
+    cursor_y += 22
+
+    # 4. Refined short product name (no wholesale SEO keyword spam)
+    clean_name = clean_editorial_product_name(product_name)
+    nb = draw.textbbox((0, 0), clean_name, font=f_pname)
+    draw.text(((width - (nb[2] - nb[0])) // 2, cursor_y), clean_name, fill=warm_muted, font=f_pname)
+    cursor_y += int(f_pname.size * 1.75)
+
+    # 5. Understated luxury price typography
+    price_txt = f"{hook_price:,}원  ·  전 상품 무료배송"
     pb = draw.textbbox((0, 0), price_txt, font=f_price)
-    draw.text(((width - (pb[2] - pb[0])) // 2, cursor_y), price_txt, fill=(52, 211, 153, 255), font=f_price)
-    cursor_y += int(f_price.size * 1.45)
+    draw.text(((width - (pb[2] - pb[0])) // 2, cursor_y), price_txt, fill=ivory, font=f_price)
+    cursor_y += int(f_price.size * 1.55)
 
     if main_price and main_price > hook_price:
-        bundle_txt = f"1+1 합배송 특가 {main_price:,}원"
-        mb = draw.textbbox((0, 0), bundle_txt, font=f_sub)
-        draw.text(((width - (mb[2] - mb[0])) // 2, cursor_y), bundle_txt, fill=(203, 213, 225, 255), font=f_sub)
-        cursor_y += int(f_sub.size * 1.6)
+        bundle_txt = f"1+1 듀오 세트  {main_price:,}원"
+        mb = draw.textbbox((0, 0), bundle_txt, font=f_bundle)
+        draw.text(((width - (mb[2] - mb[0])) // 2, cursor_y), bundle_txt, fill=champagne_soft, font=f_bundle)
+        cursor_y += int(f_bundle.size * 1.9)
 
-    # CTA Button visual
-    btn_txt = (store_cta_text or "루아픽 스토어에서 지금 확인하기 →").strip()[:26]
-    btn_w = card_w - 72
-    btn_h = 68
+    # 6. Minimal warm-ivory editorial CTA pill (no neon green!)
+    raw_cta = (store_cta_text or "루아픽 스토어에서 만나보기").replace("→", "").strip()
+    if "확인하기" in raw_cta and raw_cta == "루아픽 스토어에서 지금 확인하기":
+        raw_cta = "루아픽 스토어에서 만나보기"
+    btn_txt = f"{raw_cta[:20]}  ›"
+    btn_w = int(min(width * 0.68, 460))
+    btn_h = 62 if is_vertical else 54
     bx0 = (width - btn_w) // 2
-    by0 = min(cy0 + card_h - btn_h - 30, cursor_y + 16)
-    draw.rounded_rectangle([(bx0, by0), (bx0 + btn_w, by0 + btn_h)], radius=34, fill=(3, 199, 90, 255))
+    by0 = min(height - pad_y - btn_h - 58, max(cursor_y + 18, int(height * 0.79)))
+    draw.rounded_rectangle(
+        [(bx0, by0), (bx0 + btn_w, by0 + btn_h)],
+        radius=btn_h // 2,
+        fill=(246, 240, 230, 246),
+    )
     btb = draw.textbbox((0, 0), btn_txt, font=f_btn)
     draw.text(
         ((width - (btb[2] - btb[0])) // 2, by0 + (btn_h - (btb[3] - btb[1])) // 2 - 2),
         btn_txt,
-        fill=(255, 255, 255, 255),
+        fill=espresso,
         font=f_btn,
     )
 
-    canvas.convert("RGB").save(out_jpg_path, format="JPEG", quality=92)
+    # 7. Subtle footer signature
+    foot_txt = "NAVER SMARTSTORE  ·  RUAH PICK OFFICIAL"
+    fb = draw.textbbox((0, 0), foot_txt, font=f_foot)
+    draw.text(
+        ((width - (fb[2] - fb[0])) // 2, by0 + btn_h + 22),
+        foot_txt,
+        fill=(226, 206, 174, 115),
+        font=f_foot,
+    )
+
+    canvas.convert("RGB").save(out_jpg_path, format="JPEG", quality=93)
     return out_jpg_path
 
 
@@ -626,6 +806,7 @@ def master_drama_film(
             width=vid_w,
             height=vid_h,
             out_jpg_path=tmp_dir / "ruahpick_outro.jpg",
+            drama_title=drama_title,
         )
         outro_mp4 = tmp_dir / "outro.mp4"
         subprocess.run(
@@ -693,9 +874,24 @@ def master_drama_film(
             timeout=60,
         )
 
-        # Estimate total duration (~8s per live act + outro_seconds)
-        live_acts_sec = 8.0 * len(clip_paths)
-        total_duration = live_acts_sec + outro_seconds
+        # Probe actual concatenated duration via ffmpeg stderr so BGM always matches exact length
+        probe_res = subprocess.run(
+            [ffmpeg_bin, "-i", str(base_concat)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        import re as _re
+
+        m_dur = _re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe_res.stderr or "")
+        if m_dur:
+            total_duration = (
+                int(m_dur.group(1)) * 3600 + int(m_dur.group(2)) * 60 + float(m_dur.group(3))
+            )
+            live_acts_sec = max(1.0, total_duration - outro_seconds)
+        else:
+            live_acts_sec = 8.0 * len(clip_paths)
+            total_duration = live_acts_sec + outro_seconds
 
         # 4. Generate warm K-drama BGM WAV (dialogue TTS strictly opt-in, off by default)
         bgm_wav = generate_cinematic_bgm_wav(
