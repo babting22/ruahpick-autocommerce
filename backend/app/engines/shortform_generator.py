@@ -596,14 +596,21 @@ def _compose_product_anchored_drama_first_frame(
         if len(scenes) >= 2
         else str(scenario.get("scenario_summary") or "")
     )
+    is_lighting_item = any(k in (product.product_name or "").lower() for k in ("무드등", "센서등", "야간등", "수유등", "취침등", "조명", "스탠드"))
+    lighting_dir = (
+        "DEEP LATE-NIGHT DARKNESS (11 PM midnight): all overhead ceiling lights completely OFF, pitch-dark night sky outside the window, "
+        "deep shadows across the room so the warm amber glow of the small product stands out dramatically as the primary light source. "
+        if is_lighting_item
+        else "authentic Korean interior lighting, "
+    )
     frame_prompt = (
         f"FULL-BLEED edge-to-edge vertical {aspect_ratio} Korean cinema / K-drama film still (NO black bars, NO white bars, NO letterbox margins) "
         f"featuring ONLY ONE SINGLE unit of the EXACT product geometry from the reference image ({product.product_name}) — preserving its exact real shape, "
         f"size, color, material, and glow. STRICT FIDELITY RULE: Show ONLY ONE (1) single product unit in the room (NEVER two units side-by-side!), "
         f"NEVER add a lampshade, table stand, power cord, or extra housing that does not exist in the reference photo; mount or place the single compact product cleanly on the wall/surface. "
         f"Scene direction: {act1_hint}. "
-        f"Shot on 35mm cinema lens, shallow depth of field, authentic Korean interior lighting, realistic solo Korean woman (NO man unless explicitly requested), "
-        f"NO white studio backdrop, NO black borders, NO text, NO watermark, NO collage."
+        f"Shot on 35mm cinema lens, shallow depth of field, {lighting_dir}realistic solo Korean woman (NO man unless explicitly requested), "
+        f"NO daytime brightness, NO white studio backdrop, NO black borders, NO text, NO watermark, NO collage."
     )
     try:
         img_bytes, _, used_model = openrouter_generate_image(
