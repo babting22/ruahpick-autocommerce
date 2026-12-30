@@ -23,9 +23,11 @@ from app.engines.pricing_engine import build_multi_channel_pricing
 from app.engines.shortform_generator import (
     DramaShortformResult,
     ShortformGenerationError,
-    _animate_drama_scenes_ken_burns,
     _build_default_drama_scenario,
-    _encode_frames_to_gif_and_mp4,
+    _extract_video_to_smartstore_gif,
+    _resolve_ffmpeg_binary,
+    generate_drama_scenario,
+    generate_drama_shortform_for_product,
 )
 
 
@@ -159,13 +161,16 @@ class TestApprovalSequentialPipeline:
             return DramaShortformResult(
                 drama_title=f"동료가 자꾸 물어본 {product.product_name}",
                 curiosity_line="“어? 그거 어디서 샀어?”",
+                scenario_summary="일상 속 자연스러운 사용 드라마",
                 hook_0_3s="일상 속 작은 불편함...",
                 body_3_12s="자연스럽게 꺼내 쓰자마자 달라진 분위기",
                 cta_12_15s="오늘 하루가 편해지는 순간",
                 scenes=[{"scene_no": 1, "time_range": "0~3초", "korean_subtitle": "테스트"}],
-                engine="test-drama-engine",
+                engine="openrouter/bytedance/seedance-2.5-flash",
                 gif_url=f"/generated/{gif_file.name}",
                 gif_local_path=str(gif_file),
+                video_url=f"/generated/{product.supplier_product_code}.mp4",
+                video_local_path=str(gif_file),
             )
 
         # Execute strictly one-by-one in FIFO order
@@ -229,32 +234,82 @@ class TestApprovalSequentialPipeline:
         finally:
             NaverCommerceClient._category_cache = prev_cache
 
-    def test_drama_shortform_ken_burns_animation_creates_valid_animated_gif(self, tmp_path: Path):
-        """4컷 드라마 장면이 부드러운 모션과 한국어 자막이 포함된 실제 애니메이션 GIF로 정상 렌더링되는지 검증."""
+    def test_custom_scenario_subtitles_and_anti_slideshow_strict_video_gate(self, monkeypatch, tmp_path: Path):
+        """사용자 입력 시나리오·자막이 그대로 반영되며, 실사 영상 API 실패 시 사진 슬라이드로 대체하지 않고 즉시 보류 오류 발생."""
+        import subprocess
+        import app.engines.shortform_generator as sfg
+
         db = _make_memory_session()
-        prod = _create_product(db, "GIF-TEST-1", "스토리 6공 도트 다이어리")
-        scenario = _build_default_drama_scenario(prod)
-        scene_imgs = []
-        for idx, base_c in enumerate([(45, 55, 75), (70, 95, 120), (110, 85, 65), (55, 105, 85)]):
-            img = Image.new("RGB", (640, 640), base_c)
-            # Add distinct diagonal gradient stripes so Ken Burns pan/zoom produces unique motion frames
-            px = img.load()
-            for y in range(0, 640, 8):
-                for x in range(0, 640, 8):
-                    v = (x + y + idx * 40) % 90
-                    px[x, y] = (min(255, base_c[0] + v), min(255, base_c[1] + v), min(255, base_c[2] + v))
-            scene_imgs.append(img)
-        frames, durations = _animate_drama_scenes_ken_burns(
-            scene_images=scene_imgs,
-            scenes_meta=scenario["scenes"],
-            drama_title=scenario["drama_title"],
-            size=640,
+        prod = _create_product(db, "DOME-64983038", "인체감응 무드등 주황 센서야간등")
+
+        # 1. Verify custom scenario & subtitles override verbatim (no network needed)
+        monkeypatch.setattr(sfg, "openrouter_chat_completion", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("offline")))
+        sc = generate_drama_scenario(
+            product=prod,
+            user_concept="새벽 3시 화장실 가려다 주황빛 센서등이 스르르 켜지는 감성 미니 드라마",
+            custom_title="새벽 3시, 불 안 켜고도 영화 같아진 밤",
+            custom_subtitles=[
+                "새벽 3시, 형광등 켜면 잠 다 깨는데...",
+                "발걸음 닿자마자 스르르 켜지는 주황빛",
+                "“어? 방금 자동으로 켜진 저거 뭐야?”",
+                "밤의 온도가 달라지는 작은 불빛 ✨",
+            ],
         )
-        out_gif = tmp_path / "drama_test.gif"
-        saved_gif, _ = _encode_frames_to_gif_and_mp4(frames, durations, out_gif, mp4_path=None)
-        assert saved_gif.exists()
-        assert saved_gif.stat().st_size < 6_500_000
-        opened = Image.open(saved_gif)
+        assert sc["drama_title"] == "새벽 3시, 불 안 켜고도 영화 같아진 밤"
+        assert "새벽 3시" in sc["scenario_summary"]
+        assert sc["scenes"][0]["korean_subtitle"] == "새벽 3시, 형광등 켜면 잠 다 깨는데..."
+        assert sc["scenes"][2]["korean_subtitle"] == "“어? 방금 자동으로 켜진 저거 뭐야?”"
+
+        # 2. Verify ANTI-SLIDESHOW gate: if real AI video generation fails, MUST raise ShortformGenerationError
+        monkeypatch.setattr(sfg, "_compose_product_anchored_drama_first_frame", lambda *a, **kw: (None, ""))
+        monkeypatch.setattr(
+            sfg,
+            "openrouter_generate_video",
+            lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("provider video error")),
+        )
+        monkeypatch.setattr(
+            sfg,
+            "_try_generate_with_direct_gemini_omni",
+            lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("gemini error")),
+        )
+        try:
+            generate_drama_shortform_for_product(prod, api_key="sk-or-v1-test")
+            assert False, "Must raise ShortformGenerationError when real video generation fails"
+        except ShortformGenerationError as exc:
+            assert "실패" in str(exc) or "보류" in str(exc)
+
+        # 3. Verify real MP4 -> SmartStore top animated GIF extraction via bundled ffmpeg
+        ffmpeg_bin = _resolve_ffmpeg_binary()
+        assert ffmpeg_bin is not None
+        sample_mp4 = tmp_path / "sample_drama.mp4"
+        subprocess.run(
+            [
+                ffmpeg_bin,
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=2:size=360x640:rate=10",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                str(sample_mp4),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        out_gif = tmp_path / "sample_top.gif"
+        w, h = _extract_video_to_smartstore_gif(
+            mp4_path=sample_mp4,
+            gif_path=out_gif,
+            scenes=sc["scenes"],
+            drama_title=sc["drama_title"],
+            target_width=360,
+        )
+        assert out_gif.exists() and out_gif.stat().st_size > 5000
+        assert w == 360 and h == 640
+        opened = Image.open(out_gif)
         assert getattr(opened, "is_animated", False) is True
-        assert getattr(opened, "n_frames", 0) >= 20
+        assert getattr(opened, "n_frames", 0) >= 8
         db.close()

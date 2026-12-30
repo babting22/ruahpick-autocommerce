@@ -76,6 +76,16 @@ export default function ContentStudioPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showRegistered, setShowRegistered] = useState(false);
 
+  // Drama-style live-action shortform studio state (scenario + subtitles + video generation)
+  const [dramaTitle, setDramaTitle] = useState("");
+  const [dramaScenario, setDramaScenario] = useState("");
+  const [dramaSubtitles, setDramaSubtitles] = useState<string[]>(["", "", "", ""]);
+  const [dramaDuration, setDramaDuration] = useState<number>(8);
+  const [dramaRatio, setDramaRatio] = useState<"9:16" | "16:9" | "1:1">("9:16");
+  const [planningShortform, setPlanningShortform] = useState(false);
+  const [generatingShortform, setGeneratingShortform] = useState(false);
+  const [shortformError, setShortformError] = useState<string | null>(null);
+
   const isSmartStoreRegistered = (p: ProductItem) =>
     Boolean(p.specs?.["스마트스토어원상품번호"] || p.specs?.["스마트스토어상품번호"]);
 
@@ -136,18 +146,133 @@ export default function ContentStudioPage() {
       return;
     }
     setErrorMsg(null);
+    setShortformError(null);
     api
       .getContent(selectedId)
       .then((res) => {
         setContent(res);
         setBuilderState(res.builder_state || null);
         if (res.builder_state?.tone) setTone(res.builder_state.tone);
+        const tsf = res.builder_state?.top_shortform;
+        const sfScript = (res.shortform_script || {}) as Record<string, any>;
+        setDramaTitle(tsf?.drama_title || sfScript.drama_title || "");
+        setDramaScenario(tsf?.scenario_summary || sfScript.scenario_summary || "");
+        const scenes = Array.isArray(tsf?.scenes)
+          ? tsf.scenes
+          : Array.isArray(sfScript.scenes)
+            ? sfScript.scenes
+            : [];
+        if (scenes.length > 0) {
+          setDramaSubtitles([
+            String(scenes[0]?.korean_subtitle || ""),
+            String(scenes[1]?.korean_subtitle || ""),
+            String(scenes[2]?.korean_subtitle || ""),
+            String(scenes[3]?.korean_subtitle || ""),
+          ]);
+        } else {
+          setDramaSubtitles([
+            String(sfScript.hook_0_3s || ""),
+            String(sfScript.body_3_12s || ""),
+            "",
+            String(sfScript.cta_12_15s || ""),
+          ]);
+        }
+        if (tsf?.status === "FAILED" && tsf.failure_reason) {
+          setShortformError(tsf.failure_reason);
+        }
       })
       .catch(() => {
         setContent(null);
         setBuilderState(null);
       });
   }, [selectedId, showRegistered, products]);
+
+  const handlePlanDramaShortform = async () => {
+    if (!selectedId) return;
+    setPlanningShortform(true);
+    setShortformError(null);
+    setNotice(null);
+    try {
+      const res = await api.planDramaShortform(selectedId, {
+        user_concept: dramaScenario.trim() || undefined,
+        drama_title: dramaTitle.trim() || undefined,
+        subtitles: dramaSubtitles.some((s) => s.trim()) ? dramaSubtitles : undefined,
+        api_key: apiKeyOverride.trim() || undefined,
+      });
+      const sc = res.scenario || {};
+      setDramaTitle(sc.drama_title || "");
+      setDramaScenario(sc.scenario_summary || "");
+      const scList = Array.isArray(sc.scenes) ? sc.scenes : [];
+      setDramaSubtitles([
+        String(scList[0]?.korean_subtitle || sc.hook_0_3s || ""),
+        String(scList[1]?.korean_subtitle || ""),
+        String(scList[2]?.korean_subtitle || ""),
+        String(scList[3]?.korean_subtitle || sc.cta_12_15s || ""),
+      ]);
+      setNotice("AI 감독이 일상 공감 드라마 시나리오와 4컷 자막을 기획했습니다. 필요하면 수정 후 실사 영상을 생성하세요.");
+    } catch (err: any) {
+      setShortformError(err?.message || "드라마 시나리오 기획 중 오류가 발생했습니다.");
+    } finally {
+      setPlanningShortform(false);
+    }
+  };
+
+  const handleGenerateDramaShortform = async () => {
+    if (!selectedId) return;
+    setGeneratingShortform(true);
+    setShortformError(null);
+    setErrorMsg(null);
+    setNotice("실제 판매 상품 이미지를 반영한 드라마·영화형 실사 영상(MP4)을 생성하고 있습니다 (약 40~120초 소요)...");
+    try {
+      const res = await api.generateDramaShortform(selectedId, {
+        drama_title: dramaTitle.trim() || undefined,
+        scenario_text: dramaScenario.trim() || undefined,
+        subtitles: dramaSubtitles.some((s) => s.trim()) ? dramaSubtitles : undefined,
+        duration_seconds: dramaDuration,
+        aspect_ratio: dramaRatio,
+        api_key: apiKeyOverride.trim() || undefined,
+      });
+      setBuilderState(res.builder_state);
+      setContent((prev) =>
+        prev
+          ? {
+              ...prev,
+              detail_html: res.detail_html,
+              builder_state: res.builder_state,
+              shortform_script: res.shortform_script || prev.shortform_script,
+            }
+          : prev
+      );
+      const sf = res.shortform || {};
+      if (sf.drama_title) setDramaTitle(sf.drama_title);
+      if (sf.scenario_summary) setDramaScenario(sf.scenario_summary);
+      if (Array.isArray(sf.scenes) && sf.scenes.length >= 4) {
+        setDramaSubtitles(sf.scenes.slice(0, 4).map((s: any) => String(s?.korean_subtitle || "")));
+      }
+      setNotice(
+        `드라마 실사 숏폼 영상 생성 및 상세페이지 최상단 반영 완료! (엔진: ${sf.engine || "AI Video"})`
+      );
+    } catch (err: any) {
+      const msg = err?.message || "드라마 실사 숏폼 생성에 실패했습니다. 스마트스토어 라이브가 보류됩니다.";
+      setShortformError(msg);
+      setNotice(null);
+      // Reflect FAILED status in local builderState so live-hold badge appears immediately
+      setBuilderState((prev) =>
+        prev
+          ? {
+              ...prev,
+              top_shortform: {
+                ...(prev.top_shortform || {}),
+                status: "FAILED",
+                failure_reason: msg,
+              },
+            }
+          : prev
+      );
+    } finally {
+      setGeneratingShortform(false);
+    }
+  };
 
   const handleSaveApiKey = (val: string) => {
     setApiKeyOverride(val);
@@ -461,11 +586,27 @@ export default function ContentStudioPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handlePublishNaver}
-            disabled={publishingNaver || !content}
+            disabled={
+              publishingNaver ||
+              !content ||
+              generatingShortform ||
+              builderState?.top_shortform?.status === "FAILED"
+            }
+            title={
+              builderState?.top_shortform?.status === "FAILED"
+                ? "숏폼 생성 실패로 스마트스토어 라이브가 보류되었습니다."
+                : "상세페이지와 상단 드라마 숏폼을 네이버 스마트스토어에 등록"
+            }
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#03C75A] text-white text-xs font-bold hover:bg-[#02b351] disabled:opacity-50 shadow-sm"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>{publishingNaver ? "스마트스토어 등록 중..." : "네이버 스마트스토어 등록"}</span>
+            <span>
+              {publishingNaver
+                ? "스마트스토어 등록 중..."
+                : builderState?.top_shortform?.status === "FAILED"
+                  ? "숏폼 실패 · 라이브 보류"
+                  : "네이버 스마트스토어 등록"}
+            </span>
           </button>
           <button
             onClick={() => setShowKeyInput((v) => !v)}
@@ -1028,24 +1169,41 @@ export default function ContentStudioPage() {
               </div>
             )}
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
                   <Film className="w-4 h-4 text-indigo-600" />
-                  <span>실사용 드라마 숏폼 (상세페이지 상단 반영)</span>
+                  <span>드라마형 실사 숏폼 스튜디오 (상세페이지 상단 반영)</span>
                 </div>
-                {builderState?.top_shortform?.cdn_url && (
+                {builderState?.top_shortform?.cdn_url ? (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
                     네이버 CDN 상단 영구 유지
                   </span>
-                )}
+                ) : builderState?.top_shortform?.video_url ? (
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                    실사 MP4 생성 완료 · 상단 적용됨
+                  </span>
+                ) : null}
               </div>
 
+              {/* Shortform failure -> SmartStore live hold banner */}
+              {(shortformError || builderState?.top_shortform?.status === "FAILED") && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-1">
+                  <div className="font-bold text-rose-700">
+                    숏폼 생성 실패 — 스마트스토어 라이브 자동 보류됨
+                  </div>
+                  <div className="leading-relaxed">
+                    {shortformError || builderState?.top_shortform?.failure_reason}
+                  </div>
+                </div>
+              )}
+
+              {/* Generated Live-Action Drama Video Preview */}
               {builderState?.top_shortform &&
-                (builderState.top_shortform.cdn_url ||
-                  builderState.top_shortform.gif_url ||
-                  builderState.top_shortform.video_url) && (
-                  <div className="mb-4 rounded-xl bg-slate-950 p-3 text-center space-y-2 border border-slate-800">
+                (builderState.top_shortform.video_url ||
+                  builderState.top_shortform.cdn_url ||
+                  builderState.top_shortform.gif_url) && (
+                  <div className="rounded-xl bg-slate-950 p-3 text-center space-y-2 border border-slate-800">
                     {builderState.top_shortform.drama_title && (
                       <div className="text-xs font-bold text-amber-300">
                         🎬 {builderState.top_shortform.drama_title}
@@ -1058,8 +1216,10 @@ export default function ContentStudioPage() {
                     )}
                     {builderState.top_shortform.video_url ? (
                       <video
+                        key={builderState.top_shortform.video_url}
                         src={builderState.top_shortform.video_url}
                         poster={
+                          builderState.top_shortform.first_frame_url ||
                           builderState.top_shortform.cdn_url ||
                           builderState.top_shortform.gif_url ||
                           undefined
@@ -1069,7 +1229,7 @@ export default function ContentStudioPage() {
                         muted
                         loop
                         playsInline
-                        className="w-full max-h-64 rounded-lg mx-auto bg-black"
+                        className="w-full max-h-80 rounded-lg mx-auto bg-black"
                       />
                     ) : (
                       <img
@@ -1078,13 +1238,128 @@ export default function ContentStudioPage() {
                           builderState.top_shortform.gif_url
                         }
                         alt="상세페이지 상단 드라마 숏폼"
-                        className="w-full max-h-64 object-contain rounded-lg mx-auto"
+                        className="w-full max-h-72 object-contain rounded-lg mx-auto"
                       />
                     )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400">
+                      <span>엔진: {builderState.top_shortform.engine || "AI 실사 영상"}</span>
+                      {builderState.top_shortform.video_url && (
+                        <a
+                          href={builderState.top_shortform.video_url}
+                          download
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 text-white hover:bg-slate-700 font-semibold"
+                        >
+                          <Download className="w-3 h-3" /> MP4 다운로드
+                        </a>
+                      )}
+                    </div>
                   </div>
                 )}
 
-              <div className="space-y-3 text-xs">
+              {/* Editable Drama Scenario & Subtitles Form */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-slate-800">시나리오 · 자막 연출 설정</div>
+                  <button
+                    type="button"
+                    onClick={handlePlanDramaShortform}
+                    disabled={planningShortform || generatingShortform || !selectedId}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-semibold disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{planningShortform ? "기획 중..." : "AI 시나리오·자막 자동 기획"}</span>
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    드라마 제목
+                  </label>
+                  <input
+                    type="text"
+                    value={dramaTitle}
+                    onChange={(e) => setDramaTitle(e.target.value)}
+                    placeholder="예: 새벽 3시, 불 안 켜고도 집안이 영화 같아진 이유"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    시나리오 / 연출 줄거리 (단순 광고 금지 · 일상 속 자연스러운 등장)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={dramaScenario}
+                    onChange={(e) => setDramaScenario(e.target.value)}
+                    placeholder="원하는 드라마 상황·인물 행동·상품 등장 장면을 자유롭게 입력하거나 위 [AI 시나리오·자막 자동 기획]을 눌러 자동 작성하세요."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    장면별 자막 (상세페이지 상단 영상에 반영)
+                  </label>
+                  {[
+                    "장면 1 (오프닝 훅)",
+                    "장면 2 (상품 자연 등장)",
+                    "장면 3 (호기심 반전 대사)",
+                    "장면 4 (여운 엔딩)",
+                  ].map((label, idx) => (
+                    <input
+                      key={idx}
+                      type="text"
+                      value={dramaSubtitles[idx] || ""}
+                      onChange={(e) => {
+                        const next = [...dramaSubtitles];
+                        next[idx] = e.target.value;
+                        setDramaSubtitles(next);
+                      }}
+                      placeholder={`${label} 자막 입력`}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={dramaRatio}
+                    onChange={(e) => setDramaRatio(e.target.value as "9:16" | "16:9" | "1:1")}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+                  >
+                    <option value="9:16">9:16 세로 숏폼</option>
+                    <option value="16:9">16:9 가로 시네마</option>
+                    <option value="1:1">1:1 정사각형</option>
+                  </select>
+                  <select
+                    value={dramaDuration}
+                    onChange={(e) => setDramaDuration(Number(e.target.value))}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+                  >
+                    <option value={8}>8초 드라마</option>
+                    <option value={10}>10초 드라마</option>
+                    <option value={12}>12초 드라마</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleGenerateDramaShortform}
+                    disabled={generatingShortform || !selectedId || !builderState}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-bold hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 shadow-sm"
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>
+                      {generatingShortform
+                        ? "실사 영상 촬영 중 (약 1분)..."
+                        : "드라마 실사 영상 생성 + 상단 반영"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3 text-xs pt-1 border-t border-slate-100">
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
                   <div className="font-bold text-rose-800 mb-1">HOOK (0~3초)</div>
                   <p className="text-slate-800">{content.shortform_script.hook_0_3s}</p>

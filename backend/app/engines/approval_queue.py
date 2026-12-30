@@ -378,13 +378,18 @@ def process_single_approval_job(
 
     try:
         top_shortform_meta: dict[str, Any] = {
+            "status": "COMPLETED",
+            "failure_reason": None,
             "drama_title": sf_result.drama_title,
             "curiosity_line": sf_result.curiosity_line,
+            "scenario_summary": getattr(sf_result, "scenario_summary", ""),
             "gif_url": sf_result.gif_url,
             "gif_local_path": sf_result.gif_local_path,
             "video_url": sf_result.video_url,
             "video_local_path": sf_result.video_local_path,
+            "first_frame_url": getattr(sf_result, "first_frame_url", ""),
             "engine": sf_result.engine,
+            "duration_seconds": sf_result.duration_seconds,
             "scenes": sf_result.scenes,
             "cdn_url": "",
         }

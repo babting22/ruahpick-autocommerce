@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import time
 from typing import Any
 import urllib.error
 import urllib.request
@@ -17,8 +18,16 @@ import urllib.request
 from app.config import get_settings
 
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_VIDEOS_URL = "https://openrouter.ai/api/v1/videos"
 OPENROUTER_REFERER = "https://babting22.github.io/ruahpick-autocommerce/"
 OPENROUTER_APP_TITLE = "RuahPick Auto-Commerce Studio"
+
+DEFAULT_OPENROUTER_VIDEO_MODELS: tuple[tuple[str, str], ...] = (
+    ("google/veo-3.1-lite", "720p"),
+    ("google/veo-3.1-fast", "720p"),
+    ("bytedance/seedance-2.5-flash", "480p"),
+    ("google/gemini-omni-1.2-flash", "360p"),
+)
 
 DEFAULT_OPENROUTER_TEXT_MODELS: tuple[str, ...] = (
     "google/gemini-2.5-flash",
@@ -280,3 +289,167 @@ def openrouter_generate_image(
                     break
 
     raise RuntimeError(f"OpenRouter 실사 이미지 생성 실패 — {' / '.join(errors[:3])}")
+
+
+def _openrouter_request_json(
+    url: str,
+    api_key: str,
+    payload: dict[str, Any] | None = None,
+    method: str = "GET",
+    timeout: int = 45,
+) -> dict[str, Any]:
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "HTTP-Referer": OPENROUTER_REFERER,
+        "X-Title": OPENROUTER_APP_TITLE,
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    }
+    data: bytes | None = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        try:
+            err_body = e.read().decode("utf-8", errors="ignore")[:320]
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {e.code}: {err_body or e.reason}") from e
+
+
+def openrouter_generate_video(
+    api_key: str,
+    prompt: str,
+    first_frame_data_uri: str | None = None,
+    aspect_ratio: str = "9:16",
+    duration: int = 8,
+    model_candidates: list[tuple[str, str]] | None = None,
+    max_wait_seconds: int = 260,
+) -> tuple[bytes, str, dict[str, Any]]:
+    """Generate a real live-action MP4 video via OpenRouter async Video Generation API (/api/v1/videos).
+
+    Submits job -> polls polling_url until completed -> downloads raw MP4 binary bytes.
+    """
+    candidates = model_candidates or list(DEFAULT_OPENROUTER_VIDEO_MODELS)
+    clean_duration = max(4, min(15, int(duration or 8)))
+    errors: list[str] = []
+
+    for model_id, resolution in candidates:
+        dur_for_model = clean_duration
+        if "veo-3.1" in model_id:
+            dur_for_model = 8 if clean_duration >= 7 else (6 if clean_duration >= 5 else 4)
+
+        payload: dict[str, Any] = {
+            "model": model_id,
+            "prompt": prompt,
+            "duration": dur_for_model,
+            "resolution": resolution,
+            "aspect_ratio": aspect_ratio or "9:16",
+        }
+        if first_frame_data_uri:
+            payload["frame_images"] = [
+                {
+                    "type": "image_url",
+                    "image_url": {"url": first_frame_data_uri},
+                    "frame_type": "first_frame",
+                }
+            ]
+
+        try:
+            submitted = _openrouter_request_json(
+                OPENROUTER_VIDEOS_URL,
+                api_key=api_key,
+                payload=payload,
+                method="POST",
+                timeout=60,
+            )
+            job_id = str(submitted.get("id") or "").strip()
+            polling_url = str(submitted.get("polling_url") or "").strip()
+            if not polling_url and job_id:
+                polling_url = f"{OPENROUTER_VIDEOS_URL}/{job_id}"
+            if not polling_url:
+                raise RuntimeError(f"영상 작업 ID를 받지 못했습니다: {str(submitted)[:180]}")
+
+            deadline = time.time() + max_wait_seconds
+            last_state: dict[str, Any] = submitted
+            while time.time() < deadline:
+                status = str(last_state.get("status") or "").lower()
+                if status == "completed":
+                    break
+                if status in ("failed", "cancelled", "expired", "error"):
+                    err_detail = (
+                        last_state.get("error")
+                        or last_state.get("status_detail")
+                        or str(last_state)[:200]
+                    )
+                    raise RuntimeError(f"영상 생성 중단({status}): {err_detail}")
+                time.sleep(5)
+                last_state = _openrouter_request_json(
+                    polling_url,
+                    api_key=api_key,
+                    method="GET",
+                    timeout=35,
+                )
+
+            if str(last_state.get("status") or "").lower() != "completed":
+                raise RuntimeError(f"영상 생성 시간 초과({max_wait_seconds}초)")
+
+            unsigned_urls = last_state.get("unsigned_urls") or []
+            signed_urls = last_state.get("urls") or []
+            download_targets: list[tuple[str, bool]] = []
+            for u in unsigned_urls:
+                if isinstance(u, str) and u.strip():
+                    download_targets.append((u.strip(), True))
+            for u in signed_urls:
+                if isinstance(u, str) and u.strip():
+                    download_targets.append((u.strip(), False))
+            if not download_targets and job_id:
+                download_targets.append((f"{OPENROUTER_VIDEOS_URL}/{job_id}/content", True))
+
+            video_bytes: bytes | None = None
+            last_dl_err = ""
+            for dl_url, need_auth in download_targets:
+                try:
+                    dl_headers = {"User-Agent": "Mozilla/5.0"}
+                    if need_auth:
+                        dl_headers["Authorization"] = f"Bearer {api_key}"
+                    req = urllib.request.Request(dl_url, headers=dl_headers, method="GET")
+                    with urllib.request.urlopen(req, timeout=90) as resp:
+                        raw = resp.read()
+                        if raw and len(raw) > 5000:
+                            video_bytes = raw
+                            break
+                except Exception as dl_exc:
+                    last_dl_err = str(dl_exc)[:140]
+
+            if not video_bytes:
+                raise RuntimeError(f"완성된 MP4 다운로드 실패: {last_dl_err or '응답 비어 있음'}")
+
+            return (
+                video_bytes,
+                f"openrouter/{model_id}",
+                {
+                    "job_id": job_id,
+                    "resolution": resolution,
+                    "duration": dur_for_model,
+                    "aspect_ratio": aspect_ratio or "9:16",
+                },
+            )
+        except Exception as exc:
+            err_s = str(exc)
+            errors.append(f"[{model_id}] {err_s[:160]}")
+            if "HTTP 401" in err_s:
+                raise RuntimeError(
+                    "OpenRouter API 키가 유효하지 않습니다(HTTP 401). OPENROUTER_API_KEY를 확인해 주세요."
+                ) from exc
+            if "HTTP 402" in err_s:
+                raise RuntimeError(
+                    "OpenRouter 크레딧 잔액이 부족합니다(HTTP 402). https://openrouter.ai/settings/credits 에서 충전해 주세요."
+                ) from exc
+
+    raise RuntimeError(f"OpenRouter 실사 영상 생성 실패 — {' / '.join(errors[:3])}")

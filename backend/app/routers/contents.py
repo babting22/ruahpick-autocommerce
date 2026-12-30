@@ -56,6 +56,22 @@ class PublishNaverRequest(BaseModel):
     force_new: bool = False
 
 
+class PlanDramaShortformRequest(BaseModel):
+    user_concept: str | None = None
+    drama_title: str | None = None
+    subtitles: list[str] | None = None
+    api_key: str | None = None
+
+
+class GenerateDramaShortformRequest(BaseModel):
+    drama_title: str | None = None
+    scenario_text: str | None = None
+    subtitles: list[str] | None = None
+    duration_seconds: int = 8
+    aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
+    api_key: str | None = None
+
+
 def _ensure_content_and_state(db: Session, product_id: str) -> tuple[Product, ProductContent, dict[str, Any]]:
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:
@@ -226,16 +242,164 @@ def compose_cutout_image(
     }
 
 
+@router.post("/{product_id}/shortform/plan")
+def plan_drama_shortform_scenario(
+    product_id: str, req: PlanDramaShortformRequest, db: Session = Depends(get_db)
+) -> dict:
+    """AI 에이전트가 드라마형 숏폼 시나리오·장면별 자막 초안을 기획해 편집 가능한 형태로 반환."""
+    from app.engines.shortform_generator import (
+        _load_product_reference_image,
+        generate_drama_scenario,
+    )
+
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    content = db.query(ProductContent).filter(ProductContent.product_id == product_id).first()
+    extra_imgs: list[str] = []
+    if content and isinstance(content.builder_state, dict):
+        hero_src = content.builder_state.get("hero_source_image")
+        if hero_src:
+            extra_imgs.append(str(hero_src))
+
+    ref_loaded = _load_product_reference_image(product, extra_urls=extra_imgs)
+    ref_bytes, ref_mime = ref_loaded if ref_loaded else (None, "image/jpeg")
+
+    scenario = generate_drama_scenario(
+        product=product,
+        ref_image_bytes=ref_bytes,
+        ref_mime=ref_mime,
+        api_key=req.api_key,
+        user_concept=req.user_concept,
+        custom_subtitles=req.subtitles,
+        custom_title=req.drama_title,
+    )
+    return {
+        "product_id": product.id,
+        "scenario": scenario,
+    }
+
+
+@router.post("/{product_id}/shortform/generate")
+def generate_drama_shortform_video(
+    product_id: str, req: GenerateDramaShortformRequest, db: Session = Depends(get_db)
+) -> dict:
+    """실제 판매 상품 이미지를 반영한 드라마·영화형 실사 숏폼 영상(MP4+상단 GIF)을 생성하고 상세페이지 상단에 결합."""
+    from app.engines.shortform_generator import (
+        ShortformGenerationError,
+        generate_drama_shortform_for_product,
+    )
+
+    product, content, state = _ensure_content_and_state(db, product_id)
+    extra_imgs: list[str] = []
+    if state.get("hero_source_image"):
+        extra_imgs.append(str(state["hero_source_image"]))
+
+    try:
+        sf_result = generate_drama_shortform_for_product(
+            product=product,
+            api_key=req.api_key,
+            custom_scenario=req.scenario_text,
+            custom_subtitles=req.subtitles,
+            custom_title=req.drama_title,
+            duration_seconds=req.duration_seconds,
+            aspect_ratio=req.aspect_ratio,
+            extra_reference_images=extra_imgs,
+        )
+    except ShortformGenerationError as exc:
+        # Record FAILED state so SmartStore live publish is strictly held until shortform succeeds
+        failed_state = dict(state)
+        prev_sf = dict(failed_state.get("top_shortform") or {})
+        prev_sf["status"] = "FAILED"
+        prev_sf["failure_reason"] = str(exc)
+        failed_state["top_shortform"] = prev_sf
+        content.builder_state = failed_state
+        db.commit()
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc:
+        failed_state = dict(state)
+        prev_sf = dict(failed_state.get("top_shortform") or {})
+        prev_sf["status"] = "FAILED"
+        prev_sf["failure_reason"] = str(exc)
+        failed_state["top_shortform"] = prev_sf
+        content.builder_state = failed_state
+        db.commit()
+        raise HTTPException(status_code=502, detail=f"드라마 실사 숏폼 생성 실패: {exc}")
+
+    top_shortform_meta: dict[str, Any] = {
+        "status": "COMPLETED",
+        "failure_reason": None,
+        "drama_title": sf_result.drama_title,
+        "curiosity_line": sf_result.curiosity_line,
+        "scenario_summary": sf_result.scenario_summary,
+        "gif_url": sf_result.gif_url,
+        "gif_local_path": sf_result.gif_local_path,
+        "video_url": sf_result.video_url,
+        "video_local_path": sf_result.video_local_path,
+        "first_frame_url": sf_result.first_frame_url,
+        "engine": sf_result.engine,
+        "duration_seconds": sf_result.duration_seconds,
+        "scenes": sf_result.scenes,
+        "cdn_url": "",
+    }
+    updated_state = {**state, "top_shortform": top_shortform_meta}
+    updated_html = render_8section_detail_html(product, updated_state)
+
+    updated_script = dict(content.shortform_script or {})
+    updated_script.update(
+        {
+            "duration_seconds": sf_result.duration_seconds,
+            "drama_title": sf_result.drama_title,
+            "curiosity_line": sf_result.curiosity_line,
+            "scenario_summary": sf_result.scenario_summary,
+            "hook_0_3s": sf_result.hook_0_3s,
+            "body_3_12s": sf_result.body_3_12s,
+            "cta_12_15s": sf_result.cta_12_15s,
+            "scenes": sf_result.scenes,
+            "gif_url": sf_result.gif_url,
+            "video_url": sf_result.video_url,
+            "engine": sf_result.engine,
+        }
+    )
+
+    content.builder_state = updated_state
+    content.shortform_script = updated_script
+    content.detail_html = updated_html
+    db.commit()
+    db.refresh(content)
+
+    return {
+        "product_id": product.id,
+        "shortform": sf_result.to_dict(),
+        "detail_html": content.detail_html,
+        "builder_state": content.builder_state,
+        "shortform_script": content.shortform_script,
+    }
+
+
 @router.post("/{product_id}/publish/naver")
 def publish_to_naver_smartstore(
     product_id: str,
     req: PublishNaverRequest,
     db: Session = Depends(get_db),
 ) -> dict:
-    """Upload detail/hero images to Naver CDN and register the product via Naver Commerce API v2."""
+    """Upload detail/hero images + top drama shortform to Naver CDN and register via Naver Commerce API v2."""
     from app.adapters.naver_commerce import NaverCommerceClient
 
-    product, content, _state = _ensure_content_and_state(db, product_id)
+    product, content, state = _ensure_content_and_state(db, product_id)
+
+    # Strict live-hold guard: block SmartStore live if drama shortform failed
+    top_sf = state.get("top_shortform") if isinstance(state, dict) else None
+    if isinstance(top_sf, dict) and top_sf.get("status") == "FAILED":
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "숏폼 영상 생성이 실패한 상태라 스마트스토어 라이브를 보류했습니다. "
+                f"실패 사유: {top_sf.get('failure_reason') or '실사 숏폼 영상 생성 오류'}"
+            ),
+        )
+
     client = NaverCommerceClient()
     if not client.is_configured():
         raise HTTPException(
@@ -261,12 +425,21 @@ def publish_to_naver_smartstore(
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
 
-    # Persist registration IDs in product.specs metadata (auto-filtered from customer HTML)
+    # Persist registration IDs & permanent top shortform CDN URL
     specs = dict(product.specs or {})
     if result.get("origin_product_no"):
         specs["스마트스토어원상품번호"] = result["origin_product_no"]
     if result.get("smartstore_channel_product_no"):
         specs["스마트스토어상품번호"] = result["smartstore_channel_product_no"]
+    if result.get("shortform_cdn_url"):
+        specs["상단숏폼CDN"] = result["shortform_cdn_url"]
+        st = dict(content.builder_state or {})
+        tsf = dict(st.get("top_shortform") or {})
+        tsf["cdn_url"] = result["shortform_cdn_url"]
+        tsf["status"] = "COMPLETED"
+        st["top_shortform"] = tsf
+        content.builder_state = st
+        content.detail_html = render_8section_detail_html(product, st)
     product.specs = specs
     if product.status == "PENDING":
         product.status = "ACTIVE"

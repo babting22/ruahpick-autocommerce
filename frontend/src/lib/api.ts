@@ -165,6 +165,10 @@ function rewriteContentAssets<T extends Record<string, any>>(content: T, liveBas
               ...cloned.builder_state.top_shortform,
               gif_url: prefixAssetPath(cloned.builder_state.top_shortform.gif_url || "", liveBase),
               video_url: prefixAssetPath(cloned.builder_state.top_shortform.video_url || "", liveBase),
+              first_frame_url: prefixAssetPath(
+                cloned.builder_state.top_shortform.first_frame_url || "",
+                liveBase
+              ),
             },
           }
         : {}),
@@ -351,13 +355,24 @@ export interface BuilderState {
   hero_source_image?: string;
   cutout_image?: string;
   top_shortform?: {
+    status?: "COMPLETED" | "FAILED" | "PENDING";
+    failure_reason?: string | null;
     drama_title?: string;
     curiosity_line?: string;
+    scenario_summary?: string;
     gif_url?: string;
     video_url?: string;
+    first_frame_url?: string;
     cdn_url?: string;
     engine?: string;
-    scenes?: Array<any>;
+    duration_seconds?: number;
+    scenes?: Array<{
+      scene_no?: number;
+      time_range?: string;
+      korean_subtitle?: string;
+      narration?: string;
+      visual_prompt_en?: string;
+    }>;
   };
   insight: {
     sourceCount: number;
@@ -815,6 +830,40 @@ export const api = {
   ) => {
     const liveBase = await resolveActiveApiBase();
     const res = await apiFetch<any>(`/api/contents/${productId}/builder/compose-cutout`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    return rewriteContentAssets(res, liveBase);
+  },
+  planDramaShortform: async (
+    productId: string,
+    payload: {
+      user_concept?: string;
+      drama_title?: string;
+      subtitles?: string[];
+      api_key?: string;
+    }
+  ) =>
+    apiFetch<{ product_id: string; scenario: any }>(
+      `/api/contents/${productId}/shortform/plan`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+  generateDramaShortform: async (
+    productId: string,
+    payload: {
+      drama_title?: string;
+      scenario_text?: string;
+      subtitles?: string[];
+      duration_seconds?: number;
+      aspect_ratio?: "9:16" | "16:9" | "1:1";
+      api_key?: string;
+    }
+  ) => {
+    const liveBase = await resolveActiveApiBase();
+    const res = await apiFetch<any>(`/api/contents/${productId}/shortform/generate`, {
       method: "POST",
       body: JSON.stringify(payload),
     });

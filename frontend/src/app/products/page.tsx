@@ -123,7 +123,10 @@ export default function ProductsPage() {
 
   const getStoredAiKey = () => {
     if (typeof window === "undefined") return undefined;
-    const v = window.localStorage.getItem("acs_gemini_key") || "";
+    const v =
+      window.localStorage.getItem("acs_gemini_api_key_override") ||
+      window.localStorage.getItem("acs_gemini_key") ||
+      "";
     return v.trim() || undefined;
   };
 
