@@ -751,8 +751,8 @@ def master_drama_film(
                     "anullsrc=r=44100:cl=stereo",
                     "-filter_complex",
                     (
-                        f"[0:v]scale={vid_w}:{vid_h}:force_original_aspect_ratio=increase,"
-                        f"crop={vid_w}:{vid_h},fps=24,format=yuv420p[v];"
+                        f"[0:v]scale={vid_w}:{vid_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+                        f"crop={vid_w}:{vid_h},fps=24,format=yuv420p,setsar=1[v];"
                         f"[0:a?]volume=0.25[origa];[1:a]volume=0.0[sila]"
                     ),
                     "-map",
@@ -763,9 +763,9 @@ def master_drama_film(
                     "-c:v",
                     "libx264",
                     "-preset",
-                    "veryfast",
+                    "fast",
                     "-crf",
-                    "21",
+                    "17",
                     "-c:a",
                     "aac",
                     "-ar",
@@ -791,7 +791,7 @@ def master_drama_film(
                         "-i",
                         "anullsrc=r=44100:cl=stereo",
                         "-vf",
-                        f"scale={vid_w}:{vid_h}:force_original_aspect_ratio=increase,crop={vid_w}:{vid_h},fps=24,format=yuv420p",
+                        f"scale={vid_w}:{vid_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={vid_w}:{vid_h},fps=24,format=yuv420p,setsar=1",
                         "-map",
                         "0:v:0",
                         "-map",
@@ -800,9 +800,9 @@ def master_drama_film(
                         "-c:v",
                         "libx264",
                         "-preset",
-                        "veryfast",
+                        "fast",
                         "-crf",
-                        "21",
+                        "17",
                         "-c:a",
                         "aac",
                         "-ar",
@@ -851,13 +851,13 @@ def master_drama_film(
                 "-i",
                 "anullsrc=r=44100:cl=stereo",
                 "-vf",
-                f"fps=24,format=yuv420p,fade=t=in:st=0:d=0.35",
+                "fps=24,format=yuv420p,setsar=1",
                 "-c:v",
                 "libx264",
                 "-preset",
-                "veryfast",
+                "fast",
                 "-crf",
-                "20",
+                "17",
                 "-c:a",
                 "aac",
                 "-ar",
@@ -873,46 +873,102 @@ def master_drama_film(
         )
         norm_clips.append(outro_mp4)
 
-        # 3. Concatenate Act 1 + Act 2 + Ruah Pick CTA Outro into base_concat.mp4
-        concat_list = tmp_dir / "concat.txt"
-        concat_list.write_text(
-            "\n".join(f"file '{p.as_posix()}'" for p in norm_clips),
-            encoding="utf-8",
-        )
-        base_concat = tmp_dir / "base_concat.mp4"
-        subprocess.run(
-            [
-                ffmpeg_bin,
-                "-y",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-                str(concat_list),
-                "-c",
-                "copy",
-                str(base_concat),
-            ],
-            check=True,
-            capture_output=True,
-            timeout=60,
-        )
-
-        # Probe actual concatenated duration via ffmpeg stderr so BGM always matches exact length
-        probe_res = subprocess.run(
-            [ffmpeg_bin, "-i", str(base_concat)],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
+        # 3. Join Act 1 + Act 2 + Ruah Pick CTA Outro with smooth cinematic cross-dissolve (xfade)
+        #    (falls back to straight concat only for ultra-short clips < 1.2s)
         import re as _re
 
-        m_dur = _re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe_res.stderr or "")
-        if m_dur:
-            total_duration = (
-                int(m_dur.group(1)) * 3600 + int(m_dur.group(2)) * 60 + float(m_dur.group(3))
+        def _probe_sec(media_path: Path) -> float:
+            pr = subprocess.run([ffmpeg_bin, "-i", str(media_path)], capture_output=True, text=True, timeout=15)
+            m = _re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", pr.stderr or "")
+            if not m:
+                return 0.0
+            return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+        clip_durs = [_probe_sec(p) for p in norm_clips]
+        base_concat = tmp_dir / "base_concat.mp4"
+        xfade_sec = 0.60
+        used_xfade = False
+        if len(norm_clips) >= 2 and all(d >= 1.4 for d in clip_durs):
+            xf_cmd = [ffmpeg_bin, "-y"]
+            for p in norm_clips:
+                xf_cmd.extend(["-i", str(p)])
+            vf_parts: list[str] = []
+            af_parts: list[str] = []
+            cur_v_lbl = "[0:v]"
+            cur_a_lbl = "[0:a]"
+            cum_dur = clip_durs[0]
+            for i in range(1, len(norm_clips)):
+                offset = max(0.1, cum_dur - xfade_sec)
+                nxt_v_lbl = f"[xv{i}]"
+                nxt_a_lbl = f"[xa{i}]"
+                vf_parts.append(
+                    f"{cur_v_lbl}[{i}:v]xfade=transition=fade:duration={xfade_sec:.2f}:offset={offset:.3f}{nxt_v_lbl}"
+                )
+                af_parts.append(
+                    f"{cur_a_lbl}[{i}:a]acrossfade=d={xfade_sec:.2f}:c1=tri:c2=tri{nxt_a_lbl}"
+                )
+                cur_v_lbl = nxt_v_lbl
+                cur_a_lbl = nxt_a_lbl
+                cum_dur = offset + clip_durs[i]
+
+            xf_cmd.extend(
+                [
+                    "-filter_complex",
+                    ";".join(vf_parts + af_parts),
+                    "-map",
+                    cur_v_lbl,
+                    "-map",
+                    cur_a_lbl,
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "fast",
+                    "-crf",
+                    "17",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    "-ar",
+                    "44100",
+                    "-ac",
+                    "2",
+                    str(base_concat),
+                ]
             )
+            xf_res = subprocess.run(xf_cmd, capture_output=True, text=True, timeout=120)
+            if xf_res.returncode == 0 and base_concat.exists() and base_concat.stat().st_size > 1000:
+                used_xfade = True
+
+        if not used_xfade:
+            concat_list = tmp_dir / "concat.txt"
+            concat_list.write_text(
+                "\n".join(f"file '{p.as_posix()}'" for p in norm_clips),
+                encoding="utf-8",
+            )
+            subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(concat_list),
+                    "-c",
+                    "copy",
+                    str(base_concat),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=60,
+            )
+
+        # Probe actual concatenated duration via ffmpeg stderr so BGM always matches exact length
+        probed_total = _probe_sec(base_concat)
+        if probed_total > 0:
+            total_duration = probed_total
             live_acts_sec = max(1.0, total_duration - outro_seconds)
         else:
             live_acts_sec = 8.0 * len(clip_paths)
@@ -987,47 +1043,72 @@ def master_drama_film(
             v_map = cur_v
 
         # Audio mix: clean cinema balance — natural live ambience + warm K-drama piano BGM
+        audio_chains: list[str] = []
         if dlg_input_idx is not None:
-            filter_chains.append("[0:a]volume=0.20[amb]")
-            filter_chains.append("[1:a]volume=0.26[bgm]")
-            filter_chains.append(f"[{dlg_input_idx}:a]volume=1.25[dlg]")
-            filter_chains.append(
+            audio_chains.append("[0:a]volume=0.20[amb]")
+            audio_chains.append("[1:a]volume=0.26[bgm]")
+            audio_chains.append(f"[{dlg_input_idx}:a]volume=1.25[dlg]")
+            audio_chains.append(
                 "[amb][bgm][dlg]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]"
             )
         else:
-            filter_chains.append("[0:a]volume=0.45[amb]")
-            filter_chains.append("[1:a]volume=0.58[bgm]")
-            filter_chains.append(
+            audio_chains.append("[0:a]volume=0.45[amb]")
+            audio_chains.append("[1:a]volume=0.58[bgm]")
+            audio_chains.append(
                 "[amb][bgm]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]"
             )
 
         out_mp4_path.parent.mkdir(parents=True, exist_ok=True)
-        cmd.extend(
-            [
-                "-filter_complex",
-                ";".join(filter_chains),
-                "-map",
-                v_map,
-                "-map",
-                "[aout]",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "21",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-movflags",
-                "+faststart",
-                "-shortest",
-                str(out_mp4_path),
-            ]
-        )
+        if not plate_indices:
+            # Pure-cinema mode: stream-copy video untouched (ZERO re-encoding blur/loss!) and mux mastered BGM
+            cmd.extend(
+                [
+                    "-filter_complex",
+                    ";".join(audio_chains),
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "[aout]",
+                    "-c:v",
+                    "copy",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-movflags",
+                    "+faststart",
+                    "-shortest",
+                    str(out_mp4_path),
+                ]
+            )
+        else:
+            filter_chains.extend(audio_chains)
+            cmd.extend(
+                [
+                    "-filter_complex",
+                    ";".join(filter_chains),
+                    "-map",
+                    v_map,
+                    "-map",
+                    "[aout]",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "fast",
+                    "-crf",
+                    "17",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-movflags",
+                    "+faststart",
+                    "-shortest",
+                    str(out_mp4_path),
+                ]
+            )
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=150)
         if res.returncode != 0 or not out_mp4_path.exists():
             raise RuntimeError(f"최종 MP4 오디오·자막 마스터링 실패: {res.stderr[:280]}")
