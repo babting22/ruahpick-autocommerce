@@ -35,11 +35,12 @@ DEFAULT_OPENROUTER_VIDEO_MODELS: tuple[tuple[str, str], ...] = (
 def _sanitize_video_prompt_for_safety(prompt: str) -> str:
     """Keep video prompts wholesome & adult-only so Veo/cinema safety filters never false-trigger."""
     cleaned = re.sub(
-        r"\b(scared|afraid|fear|terrified|nightmare|darkness|bedroom|pajamas|child|kid|baby|minor|toddler|hurt|pain|cry|crying)\b",
-        "cozy evening living room",
+        r"\b(scared|afraid|fear|terrified|nightmare|child|kid|baby|minor|toddler|hurt|pain|cry|crying)\b",
+        "calm adult",
         prompt or "",
         flags=re.IGNORECASE,
     )
+    cleaned = re.sub(r"\bpajamas\b", "cozy loungewear", cleaned, flags=re.IGNORECASE)
     # Remove any non-ASCII Korean characters from the video model prompt (models prefer pure English)
     cleaned = re.sub(r"[가-힣ㄱ-ㅎㅏ-ㅣ]+", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()

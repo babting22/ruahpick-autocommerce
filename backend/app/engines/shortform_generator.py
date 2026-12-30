@@ -388,11 +388,11 @@ def _run_quality_critic_agent(
             "당신은 한국 커머스 드라마 숏폼 크리에이티브 총괄 검수 디렉터(Agent 2)입니다.",
             "아래 시나리오 PD(Agent 1)가 작성한 18초(2막) 드라마 숏폼 초안을 5가지 기준으로 엄격히 심사하고, 85점 미만이거나 부족한 점이 있으면 즉시 대사와 자막을 더 영화 같고 자연스럽게 리라이트해 최종본을 출력하세요.",
             "[5가지 필수 심사 기준]",
-            "1. 뻔한 홈쇼핑/하드셀 광고 문구가 아니라 실제 한국 드라마처럼 공감되고 궁금증을 유발하는가?",
-            "2. 4개 장면 모두 입으로 말하기 자연스러운 구어체 한국어 대사(dialogue, 15~32자)와 화자(주인공/친구)가 있는가?",
-            "3. 1막(0~8초)에서 실제 상품이 자연스럽게 작동·등장하고, 2막(8~16초)에서 친구/상대방의 호기심 질문으로 자연스럽게 이어지는가?",
-            "4. 4번째 장면 대사 및 엔딩 나레이션(outro_narration)에 브랜드명 '루아픽'과 스토어 방문/구매 유도가 억지스럽지 않게 포함되었는가?",
-            "5. 각 visual_prompt_en이 텍스트/워터마크 없이 영화 촬영 지시문으로 구체적인가?",
+            "1. 보는 사람이 '우리 집에도 꼭 필요하다'고 느끼는 명확한 구매 트리거 상황(예: 무드등→부부 취침 전 침실, 건조대→좁은 공간 정리 등)인가?",
+            "2. 1막과 2막 내내 실제 판매 상품이 화면에서 사라지지 않고 핵심 기능/매력이 시각적으로 돋보이는가? (상품과 무관한 행동으로 빠지면 즉시 반려·재작성!)",
+            "3. 자막·대사가 없어도 화면만 보고 제품의 효익(불편 해결 → 편안한 만족)이 직관적으로 전달되는가?",
+            "4. 1막(0~8초)에서 2막(8~16초)으로 같은 공간·같은 조명·같은 상품이 자연스럽게 이어지는가?",
+            "5. 각 visual_prompt_en이 텍스트/워터마크 없이 영화 촬영 지시문과 상품 클로즈업으로 구체적인가?",
             f"- 대상 상품: {product.product_name} (단품 {product.hook_option_price:,}원)",
             f"- 초안 JSON:\n{json.dumps(draft_scenario, ensure_ascii=False)}",
             "반드시 아래 순수 JSON으로만 응답하세요:",
@@ -465,10 +465,12 @@ def generate_drama_scenario(
 
     pd_prompt = "\n".join(
         [
-            "당신은 조회수 200만 회를 만드는 한국 단편 영화·웹드라마 시나리오 PD(Agent 1)입니다.",
-            "8초짜리 짧은 홍보 클립이 아니라, **총 18초(1막 8초 + 2막 8초 + 루아픽 스토어 엔딩 2.6초)** 분량의 영화 같은 2막 드라마 숏폼 시나리오를 설계하세요.",
-            "첨부된 실제 판매 상품 사진(실제 외형·색상·빛)이 일상 스토리 속에 자연스럽게 등장해야 하며,",
-            "실제 2명의 등장인물(주인공·친구)이 나누는 **자연스러운 한국어 대화 대사**와 감성 BGM, 그리고 마지막에 **루아픽(Ruah Pick) 스마트스토어 방문/구매를 자연스럽게 유도하는 대사·엔딩**이 반드시 들어가야 합니다.",
+            "당신은 구매 전환율 상위 1% 한국 커머스 단편 시네마 감독(Agent 1)입니다.",
+            "단순히 분위기만 예쁜 영상이 아니라, 보는 사람이 '저거 우리 집에도 꼭 있어야겠다!' 하고 바로 사고 싶어지는 **18초(1막 8초 + 2막 8초 + 루아픽 엔딩 2.6초) 무자막·무대사 순수 시네마 시나리오**를 설계하세요.",
+            "[구매 전환 필수 연출 3원칙 — 절대 위반 금지]",
+            "1. 실제 판매 상품(첨부 사진의 실물 외형·빛·질감)이 1막과 2막 내내 화면 핵심 위치에 분명히 보이고 작동해야 합니다. (차 마시기·잡담 등 상품이 화면에서 사라지는 엉뚱한 행동 절대 금지!)",
+            "2. 상품이 가장 잘 팔리는 실제 구매 트리거 공간과 상황을 선택하세요. (예: 센서무드등/야간등 → 부부가 잠들기 전 침실/침대 옆 벽면에서 눈부신 천장등 대신 따뜻한 주황빛으로 서로 잠을 깨우지 않고 은은하게 밝혀주는 장면)",
+            "3. 자막·대사 없이도 화면만 보고 '불편함(어둠/번거로움) → 상품 작동(해결) → 따뜻한 만족감(갖고 싶음)'이 3초 만에 이해되도록 시각적 행동과 상품 클로즈업을 중심으로 쓰세요.",
             f"- 상품명: {product.product_name}",
             f"- 카테고리: {product.category}",
             f"- 판매가: 단품 {product.hook_option_price:,}원 (무료배송) / 1+1 {product.main_option_price:,}원",
@@ -595,11 +597,12 @@ def _compose_product_anchored_drama_first_frame(
         else str(scenario.get("scenario_summary") or "")
     )
     frame_prompt = (
-        f"FULL-BLEED edge-to-edge vertical {aspect_ratio} Korean cinema / K-drama film still (NO black bars, NO letterbox margins) "
-        f"featuring the EXACT product from the reference image ({product.product_name}) — preserving its exact real shape, "
-        f"color, material, and glow/packaging — naturally integrated into a real Korean home/lifestyle moment. "
+        f"FULL-BLEED edge-to-edge vertical {aspect_ratio} Korean cinema / K-drama film still (NO black bars, NO white bars, NO letterbox margins) "
+        f"featuring ONLY the EXACT product geometry from the reference image ({product.product_name}) — preserving its exact real shape, "
+        f"size, color, material, and glow/packaging. STRICT FIDELITY RULE: NEVER add a lampshade, table stand, power cord, or extra housing "
+        f"that does not exist in the reference photo; mount or place the exact compact product naturally in the scene. "
         f"Scene direction: {act1_hint}. "
-        f"Shot on 35mm cinema lens, shallow depth of field, authentic Korean interior lighting, realistic Korean actor, "
+        f"Shot on 35mm cinema lens, shallow depth of field, authentic Korean interior lighting, realistic Korean adult, "
         f"NO white studio backdrop, NO black borders, NO text, NO watermark, NO collage."
     )
     try:
@@ -645,18 +648,20 @@ def _build_act_video_prompt(product: Product, scenario: dict[str, Any], act_num:
 
     if act_num == 1:
         return (
-            f"Act 1 (8 seconds) of a cinematic Korean mini-drama live-action film shot on 35mm cinema camera, "
-            f"full-bleed edge-to-edge frame with NO black bars. Smooth, natural human acting and gentle camera push-in "
-            f"where the exact product from the starting frame ({product.product_name}) naturally activates/works "
-            f"in everyday Korean life. {beats} "
-            f"Realistic warm cinema color grading, natural room ambience, NO on-screen text, NO watermark, NO slideshow."
+            f"Act 1 (8 seconds) of a high-converting Korean lifestyle cinema film shot on 35mm lens, "
+            f"full-bleed edge-to-edge vertical frame with NO black/white bars. "
+            f"HERO PRODUCT RULE: Keep the exact product from the starting frame ({product.product_name}) clearly visible "
+            f"and actively demonstrating its core benefit throughout the shot—do NOT cut away to unrelated activities. "
+            f"{beats} "
+            f"Warm cinematic lighting, authentic Korean home interior, natural subtle human expressions, NO text, NO watermark."
         )
     return (
         f"Act 2 seamless continuous continuation (8 seconds) starting DIRECTLY from the exact final frame of Act 1, "
-        f"same Korean room, same lighting, same character, and the exact same product ({product.product_name}). "
-        f"Now a second Korean friend/partner walks into the frame noticing the product with genuine delighted curiosity, "
-        f"leaning closer to look at it while both characters share a warm smiling conversation. {beats} "
-        f"35mm cinema lens, smooth camera movement, natural warm bokeh, NO on-screen text, NO watermark."
+        f"preserving the exact same room, warm lighting, characters, and keeping the EXACT hero product ({product.product_name}) "
+        f"prominently visible and glowing/working in frame throughout the entire shot. "
+        f"Camera smoothly moves closer to highlight the product's warm design and real-life comfort while the couple/person "
+        f"smiles with genuine cozy satisfaction, creating an irresistible desire to own it. {beats} "
+        f"35mm cinema depth of field, NO unrelated props or scene changes, NO text, NO watermark."
     )
 
 
