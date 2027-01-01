@@ -78,81 +78,189 @@ def generate_cinematic_bgm_wav(
     duration_seconds: float = 19.0,
     mood: str = "warm_drama",
     sample_rate: int = 44100,
+    seed_key: str = "",
 ) -> Path:
-    """Synthesize a warm, mellow royalty-free K-drama electric-piano & pad BGM track."""
+    """Synthesize a distinct, product-tailored royalty-free BGM track.
+
+    Each mood has a genuinely different tempo, instrumentation timbre, chord voicing,
+    and rhythmic/melodic contour, plus a deterministic per-product key & motif variation
+    via `seed_key` so different products never share an identical looped track.
+    """
+    import hashlib
+
     total_samples = int(duration_seconds * sample_rate)
     t_full = np.arange(total_samples, dtype=np.float32) / sample_rate
     left = np.zeros(total_samples, dtype=np.float32)
     right = np.zeros(total_samples, dtype=np.float32)
 
-    # Musical chord progressions (Hz) for warm Korean drama feel
-    progressions: dict[str, list[list[float]]] = {
-        # Cmaj9 -> Am9 -> Fmaj7 -> G6 (warm evening K-drama)
-        "warm_drama": [
-            [130.81, 261.63, 329.63, 392.00, 493.88, 587.33],
-            [110.00, 220.00, 261.63, 329.63, 392.00, 493.88],
-            [174.61, 261.63, 329.63, 440.00, 523.25],
-            [196.00, 246.94, 329.63, 392.00, 440.00],
-        ],
-        # Dmaj7 -> Bm7 -> Gmaj7 -> A6 (cozy acoustic lo-fi)
-        "cozy_lofi": [
-            [146.83, 293.66, 369.99, 440.00, 554.37],
-            [123.47, 246.94, 293.66, 369.99, 440.00],
-            [196.00, 246.94, 293.66, 369.99, 493.88],
-            [220.00, 277.18, 329.63, 369.99, 440.00],
-        ],
-        # Fmaj7 -> Em7 -> Dm7 -> Cmaj9 (bright daily lifestyle)
-        "bright_daily": [
-            [174.61, 261.63, 329.63, 440.00, 523.25],
-            [164.81, 246.94, 293.66, 392.00, 493.88],
-            [146.83, 261.63, 349.23, 440.00, 523.25],
-            [130.81, 261.63, 329.63, 392.00, 587.33],
-        ],
+    # Deterministic per-product transposition & motif selector so every product sounds unique
+    h_int = int(hashlib.sha256((seed_key or mood).encode("utf-8")).hexdigest()[:8], 16)
+    semitone_shifts = (-2, -1, 0, 2, 3, 5)
+    semi = semitone_shifts[h_int % len(semitone_shifts)] if seed_key else 0
+    pitch_mul = float(2.0 ** (semi / 12.0))
+    motif_variant = (h_int >> 4) % 3
+
+    style_specs: dict[str, dict[str, Any]] = {
+        # Intimate slow K-drama felt-piano + warm cello/string pad
+        "warm_drama": {
+            "bar_sec": 3.2,
+            "chords": [
+                [130.81, 261.63, 329.63, 392.00, 493.88, 587.33],  # Cmaj9
+                [110.00, 220.00, 261.63, 329.63, 392.00, 493.88],  # Am9
+                [174.61, 261.63, 329.63, 440.00, 523.25],          # Fmaj7
+                [196.00, 246.94, 329.63, 392.00, 440.00],          # G6
+            ],
+            "note_step": 0.36,
+            "decay": 1.45,
+            "timbre": "felt_piano",
+            "pulse": False,
+        },
+        # Cafe desk / stationery lo-fi Rhodes + gentle acoustic pluck + soft swing pulse
+        "cozy_lofi": {
+            "bar_sec": 2.65,
+            "chords": [
+                [146.83, 293.66, 369.99, 440.00, 554.37, 659.25],  # Dmaj9
+                [123.47, 246.94, 293.66, 369.99, 440.00, 554.37],  # Bm9
+                [196.00, 246.94, 369.99, 440.00, 493.88, 587.33],  # Gmaj9
+                [220.00, 277.18, 329.63, 440.00, 493.88],          # A9
+            ],
+            "note_step": 0.28,
+            "decay": 2.10,
+            "timbre": "cafe_guitar",
+            "pulse": True,
+        },
+        # Upbeat lifestyle marimba/kalimba + airy bright pluck (laundry, outdoor, daily goods)
+        "bright_daily": {
+            "bar_sec": 2.20,
+            "chords": [
+                [174.61, 261.63, 329.63, 440.00, 523.25, 659.25],  # Fmaj9
+                [196.00, 246.94, 293.66, 392.00, 493.88, 587.33],  # G6
+                [164.81, 246.94, 329.63, 392.00, 493.88, 587.33],  # Em7
+                [130.81, 261.63, 329.63, 392.00, 523.25, 659.25],  # Cmaj7
+            ],
+            "note_step": 0.22,
+            "decay": 3.40,
+            "timbre": "kalimba",
+            "pulse": True,
+        },
+        # Airy serene harp / glass celesta shimmer + lush ambient pad (humidifier, sleep, spa)
+        "serene_mist": {
+            "bar_sec": 3.45,
+            "chords": [
+                [116.54, 233.08, 293.66, 349.23, 440.00, 587.33],  # Bbmaj9
+                [146.83, 220.00, 261.63, 349.23, 440.00, 523.25],  # Dm7
+                [155.56, 233.08, 293.66, 392.00, 466.16, 587.33],  # Ebmaj7
+                [174.61, 233.08, 261.63, 349.23, 440.00, 523.25],  # F6sus
+            ],
+            "note_step": 0.40,
+            "decay": 1.15,
+            "timbre": "celesta_harp",
+            "pulse": False,
+        },
     }
-    chords = progressions.get(mood, progressions["warm_drama"])
-    bar_sec = 3.2
+    spec = style_specs.get(mood, style_specs["warm_drama"])
+    chords = spec["chords"]
+    bar_sec = float(spec["bar_sec"])
+    note_step = float(spec["note_step"])
+    decay_rate = float(spec["decay"])
+    timbre = str(spec["timbre"])
+    use_pulse = bool(spec["pulse"])
     num_bars = int(np.ceil(duration_seconds / bar_sec))
 
     for bar_idx in range(num_bars):
-        chord = chords[bar_idx % len(chords)]
+        chord = [f * pitch_mul for f in chords[bar_idx % len(chords)]]
         bar_start = int(bar_idx * bar_sec * sample_rate)
         bar_len = min(int((bar_sec + 0.6) * sample_rate), total_samples - bar_start)
         if bar_len <= 0:
             break
         tb = np.arange(bar_len, dtype=np.float32) / sample_rate
 
-        # Soft warm pad foundation
-        pad_env = np.minimum(1.0, tb / 0.45) * np.exp(-tb * 0.42)
+        # Warm ambient pad foundation tailored to mood
+        pad_gain = 0.042 if timbre in ("kalimba", "cafe_guitar") else 0.058
+        pad_env = np.minimum(1.0, tb / 0.42) * np.exp(-tb * (0.55 if use_pulse else 0.36))
         pad_l = np.zeros(bar_len, dtype=np.float32)
         pad_r = np.zeros(bar_len, dtype=np.float32)
         for n_idx, freq in enumerate(chord[:4]):
-            pad_l += 0.055 * np.sin(2 * np.pi * freq * tb) * pad_env
-            pad_r += 0.055 * np.sin(2 * np.pi * (freq * 1.003) * tb + 0.4 * n_idx) * pad_env
+            detune = 1.004 if timbre == "celesta_harp" else 1.0025
+            pad_l += pad_gain * np.sin(2 * np.pi * freq * tb) * pad_env
+            pad_r += pad_gain * np.sin(2 * np.pi * (freq * detune) * tb + 0.5 * n_idx) * pad_env
         left[bar_start : bar_start + bar_len] += pad_l
         right[bar_start : bar_start + bar_len] += pad_r
 
-        # Gentle Rhodes / felt-piano arpeggio notes
-        for note_i, freq in enumerate(chord):
-            offset_sec = note_i * 0.34
+        # Distinct arpeggio order per motif_variant so melody contour differs across products
+        if motif_variant == 1:
+            note_order = [0, 2, 4, 3, 5 % len(chord), 2]
+        elif motif_variant == 2:
+            note_order = [0, 4, 2, 5 % len(chord), 3, 1]
+        else:
+            note_order = list(range(len(chord)))
+
+        for step_i, idx_in_chord in enumerate(note_order):
+            freq = chord[idx_in_chord % len(chord)]
+            # Add gentle octave shimmer on top note for celesta/kalimba
+            if timbre in ("celesta_harp", "kalimba") and step_i in (2, 4):
+                freq *= 2.0
+            offset_sec = step_i * note_step
+            if offset_sec >= bar_sec:
+                break
             n_start = bar_start + int(offset_sec * sample_rate)
-            n_len = min(int(2.4 * sample_rate), total_samples - n_start)
+            n_len = min(int(2.2 * sample_rate), total_samples - n_start)
             if n_len <= 0:
                 break
             tn = np.arange(n_len, dtype=np.float32) / sample_rate
-            attack = np.minimum(1.0, tn / 0.025)
-            decay = np.exp(-tn * 1.55)
-            # Warm Rhodes timbre (fundamental + gentle 2nd & 3rd harmonics)
-            tone = (
-                0.70 * np.sin(2 * np.pi * freq * tn)
-                + 0.22 * np.sin(2 * np.pi * freq * 2.0 * tn) * np.exp(-tn * 2.5)
-                + 0.08 * np.sin(2 * np.pi * freq * 3.0 * tn) * np.exp(-tn * 4.0)
-            ) * attack * decay * 0.14
-            pan = 0.38 + 0.24 * ((note_i % 3) / 2.0)
+            attack = np.minimum(1.0, tn / (0.008 if timbre in ("kalimba", "cafe_guitar") else 0.028))
+            decay = np.exp(-tn * decay_rate)
+
+            if timbre == "kalimba":
+                tone = (
+                    0.78 * np.sin(2 * np.pi * freq * tn)
+                    + 0.16 * np.sin(2 * np.pi * freq * 2.98 * tn) * np.exp(-tn * 9.0)
+                    + 0.06 * np.sin(2 * np.pi * freq * 5.4 * tn) * np.exp(-tn * 14.0)
+                ) * attack * decay * 0.16
+            elif timbre == "cafe_guitar":
+                tone = (
+                    0.62 * np.sin(2 * np.pi * freq * tn)
+                    + 0.25 * np.sin(2 * np.pi * freq * 2.0 * tn) * np.exp(-tn * 3.2)
+                    + 0.13 * np.sin(2 * np.pi * freq * 3.0 * tn) * np.exp(-tn * 5.0)
+                ) * attack * decay * 0.15
+            elif timbre == "celesta_harp":
+                tone = (
+                    0.65 * np.sin(2 * np.pi * freq * tn)
+                    + 0.25 * np.sin(2 * np.pi * freq * 2.0 * tn) * np.exp(-tn * 1.8)
+                    + 0.10 * np.sin(2 * np.pi * freq * 4.0 * tn) * np.exp(-tn * 3.2)
+                ) * attack * decay * 0.13
+            else:
+                tone = (
+                    0.72 * np.sin(2 * np.pi * freq * tn)
+                    + 0.20 * np.sin(2 * np.pi * freq * 2.0 * tn) * np.exp(-tn * 2.6)
+                    + 0.08 * np.sin(2 * np.pi * freq * 3.0 * tn) * np.exp(-tn * 4.2)
+                ) * attack * decay * 0.14
+
+            pan = 0.34 + 0.32 * ((step_i % 3) / 2.0)
             left[n_start : n_start + n_len] += tone * (1.0 - pan)
             right[n_start : n_start + n_len] += tone * pan
 
-    # Global smooth intro fade-in (1.0s) and outro fade-out (1.8s)
-    fade_in = np.minimum(1.0, t_full / 1.0)
+        # Soft brushed rim/kick groove for cafe lo-fi & bright daily styles
+        if use_pulse:
+            beat_sec = bar_sec / 4.0
+            for b_i in range(4):
+                b_start = bar_start + int(b_i * beat_sec * sample_rate)
+                b_len = min(int(0.14 * sample_rate), total_samples - b_start)
+                if b_len <= 0:
+                    break
+                tb_hit = np.arange(b_len, dtype=np.float32) / sample_rate
+                if b_i in (0, 2):
+                    # Soft muted warm thump
+                    f_sweep = 95.0 * np.exp(-tb_hit * 26.0) + 46.0
+                    hit = np.sin(2 * np.pi * f_sweep * tb_hit) * np.exp(-tb_hit * 22.0) * 0.075
+                else:
+                    # Gentle wooden finger-snap / rim click
+                    hit = np.sin(2 * np.pi * 1450.0 * tb_hit) * np.exp(-tb_hit * 55.0) * 0.032
+                left[b_start : b_start + b_len] += hit
+                right[b_start : b_start + b_len] += hit
+
+    # Global smooth intro fade-in (0.9s) and outro fade-out (1.8s)
+    fade_in = np.minimum(1.0, t_full / 0.9)
     fade_out = np.minimum(1.0, np.maximum(0.0, (duration_seconds - t_full) / 1.8))
     env = fade_in * fade_out
     left *= env
@@ -976,11 +1084,12 @@ def master_drama_film(
             live_acts_sec = 8.0 * len(clip_paths)
             total_duration = live_acts_sec + outro_seconds
 
-        # 4. Generate warm K-drama BGM WAV (dialogue TTS strictly opt-in, off by default)
+        # 4. Generate distinct product-tailored BGM WAV (dialogue TTS strictly opt-in, off by default)
         bgm_wav = generate_cinematic_bgm_wav(
             tmp_dir / "bgm.wav",
             duration_seconds=total_duration + 0.5,
             mood=bgm_mood,
+            seed_key=product_name or drama_title,
         )
         dialogue_wav = (
             build_dialogue_audio_track(

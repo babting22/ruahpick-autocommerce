@@ -454,3 +454,70 @@ class TestContentGeneratorPhase2:
         p_l1 = sg._build_act_video_prompt(lamp, sc_lamp, act_num=1)
         assert "wireless wall light" in p_l1 and "360-degree warm golden halo" in p_l1
         db.close()
+
+    def test_diary_physical_mechanics_vision_qa_and_distinct_per_product_bgm(self, monkeypatch, tmp_path):
+        """6공 다이어리 속지 물리 규칙·비전 QA 재촬영·상품별 차별화된 BGM 파형을 검증."""
+        from app.engines import shortform_generator as sg
+        from app.engines.shortform_audio import generate_cinematic_bgm_wav
+
+        # 1) 6-ring diary mechanics strictly forbid peeling from center spine
+        rules = sg._get_product_physical_mechanics_rules("스토리 6공 도트 다이어리 속지 135매(A6)")
+        assert "6-RING BINDER" in rules
+        assert "NEVER peel" in rules
+
+        # 2) Auto BGM mood assigns distinct genres per product category
+        assert sg._pick_auto_bgm_mood("스토리 6공 도트 다이어리 속지 135매(A6)", "warm_drama") == "cozy_lofi"
+        assert sg._pick_auto_bgm_mood("미니 대용량 3구 가습기 USB 거실 침실 무드등 2L", "warm_drama") == "serene_mist"
+        assert sg._pick_auto_bgm_mood("속옷 양말 집게형 건조대 원형 옷걸이 행거", "warm_drama") == "bright_daily"
+        assert sg._pick_auto_bgm_mood("인체감응 무드등 주황 센서야간등", "warm_drama") == "warm_drama"
+
+        # 3) Generated BGM WAVs for two different products must be acoustically distinct
+        wav1 = generate_cinematic_bgm_wav(tmp_path / "bgm_diary.wav", duration_seconds=3.0, mood="cozy_lofi", seed_key="스토리 6공 도트 다이어리 속지")
+        wav2 = generate_cinematic_bgm_wav(tmp_path / "bgm_lamp.wav", duration_seconds=3.0, mood="warm_drama", seed_key="인체감응 무드등 주황 센서야간등")
+        assert wav1.read_bytes() != wav2.read_bytes()
+
+        # 4) Vision QA automatically rejects a physically broken keyframe (<84) and triggers 1 fix regeneration
+        gen_calls: list[str] = []
+        from PIL import Image
+        buf = BytesIO()
+        Image.new("RGB", (360, 640), (220, 210, 195)).save(buf, format="JPEG")
+        fake_jpg = buf.getvalue()
+
+        def _fake_gen_img(api_key, prompt, aspect_ratio="9:16", ref_image_data_uri=None, timeout=65):
+            gen_calls.append(prompt)
+            return fake_jpg, "image/jpeg", "openrouter/test-img"
+
+        qa_verdicts = iter([
+            (False, 52, "Stop peeling page upward from center spine; keep pages flat on 6 metal rings"),
+            (True, 92, ""),
+        ])
+        monkeypatch.setattr(sg, "openrouter_generate_image", _fake_gen_img)
+        monkeypatch.setattr(sg, "_inspect_keyframe_with_vision_qa", lambda p, uri, k: next(qa_verdicts))
+
+        db = _make_memory_session()
+        diary = Product(
+            supplier_name="도매토피아",
+            supplier_product_code="DTOP-1381921",
+            product_name="스토리 6공 도트 다이어리 속지 135매(A6)",
+            category="문구/오피스",
+            supply_price=2400,
+            supply_shipping_fee=2500,
+            hook_option_price=8000,
+            main_option_price=14500,
+            expected_margin_rate=27.9,
+            stock_qty=100,
+        )
+        uri, url, log = sg._compose_product_anchored_drama_first_frame(
+            product=diary,
+            scenario={"scenes": [{"visual_prompt_en": "Writing neatly in A6 6-ring diary"}]},
+            ref_image_bytes=fake_jpg,
+            ref_mime="image/jpeg",
+            or_key="sk-or-v1-test",
+            aspect_ratio="9:16",
+            out_path=tmp_path / "diary_ff.jpg",
+        )
+        assert uri and url
+        assert len(gen_calls) == 2
+        assert "CRITICAL FIX FROM PHYSICAL QA INSPECTOR" in gen_calls[1]
+        assert "92점" in log["note"]
+        db.close()

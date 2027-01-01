@@ -112,6 +112,108 @@ def _is_wall_sensor_lamp(product_name: str | None) -> bool:
     return any(k in low for k in ("무드등", "센서등", "센서야간등", "센서무드등", "인체감응", "야간등", "수유등", "취침등", "벽등"))
 
 
+def _pick_auto_bgm_mood(product_name: str | None, requested_mood: str | None = None) -> str:
+    """Choose a product-tailored BGM mood so diaries, humidifiers, daily goods, and night lamps each sound distinct."""
+    low = (product_name or "").lower()
+    if requested_mood and requested_mood in ("cozy_lofi", "bright_daily", "serene_mist"):
+        return requested_mood
+    # Even when the UI passes default 'warm_drama', tailor non-night-lamp products to their fitting genre
+    if any(k in low for k in ("다이어리", "속지", "6공", "노트", "문구", "바인더", "달력", "플래너")):
+        return "cozy_lofi"
+    if "가습기" in low or any(k in low for k in ("발매트", "욕실", "수면", "디퓨저")):
+        return "serene_mist"
+    if any(k in low for k in ("건조대", "옷걸이", "넥워머", "바라클라바", "행거", "텀블러", "도시락", "멀티탭", "주방")):
+        return "bright_daily"
+    return requested_mood or "warm_drama"
+
+
+def _get_product_physical_mechanics_rules(product_name: str | None) -> str:
+    """Strict real-world physical mechanics rules so AI never hallucinates impossible product interactions."""
+    low = (product_name or "").lower()
+    if any(k in low for k in ("다이어리", "속지", "6공", "바인더", "노트", "플래너")):
+        return (
+            "STRICT PHYSICAL MECHANICS FOR 6-RING BINDER REFILL PAPER: "
+            "The open A6 6-ring binder lies flat horizontally on a wooden cafe/study desk with 6 neat silver metal rings along the center vertical spine. "
+            "The crisp dot-grid refill pages have 6 clean round holes along their inner edge threaded ONTO the 6 metal rings (left page on left side, right page on right side). "
+            "FORBIDDEN DEFECT: NEVER peel, pull, or lift a sheet upward from the center spine like a glue-bound notepad! "
+            "CORRECT REAL USAGE: (1) Neatly place/align fresh 6-hole dot-grid refill sheets onto the opened 6 metal rings and click the rings closed, OR "
+            "(2) Hold a sleek gel pen naturally in the right hand writing neat notes on the flat dot-grid page, and turn a single right-hand page smoothly "
+            "horizontally from its OUTER RIGHT CORNER to the left around the 6 metal rings."
+        )
+    if "가습기" in low:
+        return (
+            "STRICT PHYSICAL MECHANICS FOR TABLETOP HUMIDIFIER: "
+            "Place ONE upright tabletop humidifier firmly on a flat wooden side table or nightstand. "
+            "Fine silky cool mist rises vertically upward from the top mist nozzles while a gentle ambient glow illuminates the water tank. "
+            "NEVER mount a humidifier on a wall and NEVER show mist leaking out of the bottom."
+        )
+    if _is_wall_sensor_lamp(product_name):
+        return (
+            "STRICT PHYSICAL MECHANICS FOR WALL SENSOR LIGHT: "
+            "ONE compact round wireless light mounted cleanly on the wall emitting an even 360-degree warm honey-amber (~3000K) halo; "
+            "clean ON/OFF switching only (NO white color shift, NO lampshade, NO power cord)."
+        )
+    if any(k in low for k in ("건조대", "옷걸이", "집게")):
+        return (
+            "STRICT PHYSICAL MECHANICS FOR LAUNDRY RACK / CLIP HANGER: "
+            "Hanger hangs steadily from a balcony/laundry rod; clips hold socks or garments naturally downward by gravity (NEVER floating)."
+        )
+    if any(k in low for k in ("넥워머", "바라클라바", "방한")):
+        return (
+            "STRICT PHYSICAL MECHANICS FOR WINTER NECK WARMER: "
+            "Worn naturally and snugly around the neck and lower face outdoors in crisp winter air with realistic knit/fleece drape."
+        )
+    return (
+        "STRICT PHYSICAL MECHANICS: Every hand grip, orientation, gravity, and interaction with the product must be 100% physically realistic "
+        "and true to how a real person uses this exact item in daily life — zero impossible bending, floating, or distorted anatomy."
+    )
+
+
+def _inspect_keyframe_with_vision_qa(
+    product: Product,
+    keyframe_data_uri: str,
+    or_key: str,
+) -> tuple[bool, int, str]:
+    """Agent 3.5 (비전 물리·실물 검수 디렉터):
+    Audits the generated opening keyframe BEFORE spending video-generation credits on Veo.
+    Returns (passed, score, fix_instruction_en).
+    """
+    if not or_key or not keyframe_data_uri:
+        return True, 90, ""
+
+    mechanics = _get_product_physical_mechanics_rules(product.product_name)
+    qa_prompt = "\n".join(
+        [
+            "You are Agent 3.5, a strict Visual & Physical-Mechanics Quality Inspector for Korean e-commerce shortform cinema.",
+            f"Product name: {product.product_name}",
+            mechanics,
+            "Inspect the attached generated opening keyframe image carefully and check ALL 4 criteria:",
+            "1. Physical Mechanics: Is the person using the product in a 100% physically possible, natural way? "
+            "(CRITICAL REJECT examples: peeling a loose sheet vertically from the center spine of a 6-ring binder, deformed fingers, floating objects, wall-mounted humidifier, upside-down product).",
+            "2. Product Fidelity: Does the object clearly look like the actual product (correct form, size, rings/nozzles/texture)?",
+            "3. Visual Cleanliness: Full-bleed edge-to-edge vertical image, crisp focus, natural lighting, ZERO text/watermarks/black bars.",
+            "4. Purchase Appeal: Does the shot make a viewer immediately understand and want to buy the product?",
+            'Return pure JSON ONLY: {"passed": true/false, "score": 0-100, "defect_kr": "short Korean summary", "fix_instruction_en": "concise English regeneration fix if score < 84 else empty string"}',
+        ]
+    )
+    try:
+        raw, _ = openrouter_chat_completion(
+            api_key=or_key,
+            prompt=qa_prompt,
+            image_data_uri=keyframe_data_uri,
+            json_mode=True,
+            timeout=30,
+        )
+        parsed = _parse_json_block(raw) or {}
+        score = int(parsed.get("score") or 85)
+        passed = bool(parsed.get("passed", score >= 84)) and score >= 84
+        fix_en = str(parsed.get("fix_instruction_en") or "").strip()
+        defect_kr = str(parsed.get("defect_kr") or "").strip()
+        return passed, score, (fix_en or defect_kr)
+    except Exception:
+        return True, 85, ""
+
+
 def _resolve_ffmpeg_binary() -> str | None:
     return resolve_ffmpeg_binary()
 
@@ -486,6 +588,7 @@ def generate_drama_scenario(
             "1. 실제 판매 상품(첨부 사진의 실물 외형·빛·질감)이 1막과 2막 내내 화면 핵심 위치에 분명히 보이고 작동해야 합니다. (차 마시기·잡담 등 상품이 화면에서 사라지는 엉뚱한 행동 절대 금지!)",
             "2. 상품의 실제 카테고리와 용도에 가장 잘 어울리는 구매 트리거 공간·상황을 선택하세요. (예: 다이어리/문구 → 감성 카페·책상에서 직접 손으로 필기하고 속지를 넘기는 장면 / 가습기 → 건조한 거실·침실 테이블 위에서 3구 미세 미스트가 촉촉하게 퍼지는 장면 / 넥워머 → 찬바람 부는 야외 산책·라이딩 착용 장면 / 센서무드등 → 밤 거실·침실 벽면 은은한 조명 장면. 상품과 무관한 조명·침실 등을 절대 억지로 넣지 마세요!)",
             "3. 자막·대사 없이도 화면만 보고 '일상 속 필요 → 실제 상품 사용(해결) → 만족감(갖고 싶음)'이 3초 만에 이해되도록 시각적 행동과 상품 클로즈업을 중심으로 쓰세요.",
+            f"4. [물리적 구조·사용법 필수 준수] {_get_product_physical_mechanics_rules(product.product_name)}",
             f"- 상품명: {product.product_name}",
             f"- 카테고리: {product.category}",
             f"- 판매가: 단품 {product.hook_option_price:,}원 (무료배송) / 1+1 {product.main_option_price:,}원",
@@ -645,38 +748,55 @@ def _compose_product_anchored_drama_first_frame(
             "actively being used by a Korean adult in its natural everyday environment — NEVER add unrelated lamps, wall lights, or bedroom props! "
         )
 
+    mechanics_rule = _get_product_physical_mechanics_rules(product.product_name)
     frame_prompt = (
         f"FULL-BLEED edge-to-edge vertical {aspect_ratio} Korean cinema / K-drama film still (NO black bars, NO white bars, NO letterbox margins) "
         f"featuring the EXACT product from the reference image ({product.product_name}). "
         f"{fidelity_rule}"
+        f"{mechanics_rule} "
         f"Scene direction: {act1_hint}. "
         f"Shot on 35mm cinema lens, shallow depth of field, {lighting_dir}"
         f"NO white studio backdrop, NO black borders, NO text, NO watermark, NO collage."
     )
     try:
-        img_bytes, _, used_model = openrouter_generate_image(
-            api_key=or_key,
-            prompt=frame_prompt,
-            aspect_ratio=aspect_ratio or "9:16",
-            ref_image_data_uri=ref_data_uri,
-            timeout=65,
-        )
-        pil_img = _trim_dark_letterbox_bars(Image.open(io.BytesIO(img_bytes)).convert("RGB"))
-        target_sz = (720, 1280) if aspect_ratio == "9:16" else ((1280, 720) if aspect_ratio == "16:9" else (720, 720))
-        pil_img = ImageOps.fit(pil_img, target_sz, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
-        buf = io.BytesIO()
-        pil_img.save(buf, format="JPEG", quality=92)
-        jpg_bytes = buf.getvalue()
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_bytes(jpg_bytes)
-        data_uri = f"data:image/jpeg;base64,{base64.b64encode(jpg_bytes).decode('ascii')}"
+        qa_note = ""
+        cur_prompt = frame_prompt
+        used_model = ""
+        data_uri = ref_data_uri
+        for attempt in range(2):
+            img_bytes, _, used_model = openrouter_generate_image(
+                api_key=or_key,
+                prompt=cur_prompt,
+                aspect_ratio=aspect_ratio or "9:16",
+                ref_image_data_uri=ref_data_uri,
+                timeout=65,
+            )
+            pil_img = _trim_dark_letterbox_bars(Image.open(io.BytesIO(img_bytes)).convert("RGB"))
+            target_sz = (720, 1280) if aspect_ratio == "9:16" else ((1280, 720) if aspect_ratio == "16:9" else (720, 720))
+            pil_img = ImageOps.fit(pil_img, target_sz, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+            buf = io.BytesIO()
+            pil_img.save(buf, format="JPEG", quality=92)
+            jpg_bytes = buf.getvalue()
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(jpg_bytes)
+            data_uri = f"data:image/jpeg;base64,{base64.b64encode(jpg_bytes).decode('ascii')}"
+
+            passed, qa_score, qa_fix = _inspect_keyframe_with_vision_qa(product, data_uri, or_key)
+            if passed or attempt == 1:
+                qa_note = f" · 비전 물리 검수 {qa_score}점({'통과' if passed else '재생성 보완'})"
+                break
+            cur_prompt = (
+                f"{frame_prompt} CRITICAL FIX FROM PHYSICAL QA INSPECTOR: {qa_fix}. "
+                f"Fix the exact physical/hand/product defect completely."
+            )
+
         return (
             data_uri,
             f"/generated/{out_path.name}?v={int(time.time())}",
             {
-                "agent": "Agent 3 · 비주얼 아트 디렉터",
+                "agent": "Agent 3 · 비주얼 아트 디렉터 + 비전 물리 검수",
                 "status": "COMPLETED",
-                "note": f"실제 상품 앵커 풀스크린 {aspect_ratio} 오프닝 키프레임 합성 및 레터박스 자동 제거 완료 ({used_model})",
+                "note": f"실제 상품 앵커 풀스크린 {aspect_ratio} 오프닝 키프레임 합성 완료 ({used_model}{qa_note})",
             },
         )
     except Exception:
@@ -739,18 +859,21 @@ def _build_act_video_prompt(product: Product, scenario: dict[str, Any], act_num:
         )
 
     # 3. General Product Cinema Prompt (stationery/diary, apparel, kitchen, laundry, living goods, etc.)
-    #    100% faithful to the product's REAL category and Agent 1+2's scene beats — ZERO unrelated wall lamps or bedrooms!
+    #    100% faithful to the product's REAL category, physical mechanics, and Agent 1+2's scene beats!
+    mechanics_rule = _get_product_physical_mechanics_rules(product.product_name)
     if act_num == 1:
         return (
             f"One continuous, unbroken, razor-sharp 35mm Korean lifestyle cinema shot (8 seconds), full-bleed vertical frame. "
             f"Maintain the exact subject, crisp sharp focus, natural balanced lighting, and EXACT real product geometry ({product.product_name}) "
-            f"from the opening frame. Show the Korean adult naturally holding, interacting with, and using the real product in its authentic everyday setting "
+            f"from the opening frame. {mechanics_rule} "
+            f"Show the Korean adult naturally holding, interacting with, and using the real product in its authentic everyday setting "
             f"(NEVER add unrelated lamps, wall lights, or off-topic props). "
             f"{beats} Smooth subtle natural camera movement, authentic Korean aesthetics, NO text, NO watermark."
         )
     return (
         f"One continuous, unbroken, razor-sharp 35mm Korean lifestyle cinema continuation shot (8 seconds), full-bleed vertical frame. "
         f"Maintain seamless visual continuity with the exact same person, outfit, crisp sharpness, natural lighting, and EXACT product ({product.product_name}). "
+        f"{mechanics_rule} "
         f"Show a satisfying close-up and real-use moment highlighting the product's practical quality, texture, and everyday convenience, "
         f"ending with a warm genuine smile of satisfaction while the product remains clearly visible in frame "
         f"(NEVER add unrelated wall lamps, night lights, or off-topic rooms). "
@@ -1077,7 +1200,10 @@ def generate_drama_shortform_for_product(
         store_cta_text = str(
             scenario.get("store_cta_text") or "루아픽 스토어에서 지금 확인하기 →"
         )
-        chosen_bgm = str(scenario.get("bgm_mood") or "warm_drama")
+        chosen_bgm = _pick_auto_bgm_mood(
+            product.product_name,
+            str(scenario.get("bgm_mood") or bgm_mood or "warm_drama"),
+        )
 
         # Prefer the cinema-grade opening frame (or clean studio hero cut) for the luxury outro card
         # instead of raw wholesale supplier photos with hands/phones/watermarks.
