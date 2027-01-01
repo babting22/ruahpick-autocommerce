@@ -521,3 +521,28 @@ class TestContentGeneratorPhase2:
         assert "CRITICAL FIX FROM PHYSICAL QA INSPECTOR" in gen_calls[1]
         assert "92점" in log["note"]
         db.close()
+
+    def test_humidifier_uses_dynamic_3_space_cut_plan_office_living_bedroom(self):
+        """2L 3구 가습기는 단조로운 1공간 반복이 아니라 사무실 책상(4s)->거실(4s)->밤 침실(6s) 3공간 멀티컷 플랜을 자동 구성해야 함."""
+        from app.engines import shortform_generator as sg
+
+        hum = Product(
+            supplier_name="도매매",
+            supplier_product_code="DOME-61565778",
+            product_name="미니 대용량 3구 가습기 USB 거실 침실 무드등 2L",
+            category="계절가전",
+            supply_price=18000,
+            supply_shipping_fee=3000,
+            hook_option_price=33100,
+            main_option_price=64700,
+            expected_margin_rate=24.0,
+            stock_qty=100,
+        )
+        plan = sg._build_multi_space_cut_plan(hum, {"scenario_summary": "거실 사무실 침실 가습기"})
+        assert plan is not None
+        assert len(plan) == 3
+        assert [c["duration"] for c in plan] == [4, 4, 6]
+        assert "office desk" in plan[0]["keyframe_prompt"].lower()
+        assert "living room" in plan[1]["keyframe_prompt"].lower()
+        assert "bedroom" in plan[2]["keyframe_prompt"].lower()
+        assert "wall-mounted" not in plan[0]["video_prompt"].lower()

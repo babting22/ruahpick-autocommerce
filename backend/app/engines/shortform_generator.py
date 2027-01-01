@@ -585,8 +585,8 @@ def generate_drama_scenario(
             "당신은 구매 전환율 상위 1% 한국 커머스 단편 시네마 감독(Agent 1)입니다.",
             "단순히 분위기만 예쁜 영상이 아니라, 보는 사람이 '저거 우리 집에도 꼭 있어야겠다!' 하고 바로 사고 싶어지는 **18초(1막 8초 + 2막 8초 + 루아픽 엔딩 2.6초) 무자막·무대사 순수 시네마 시나리오**를 설계하세요.",
             "[구매 전환 필수 연출 3원칙 — 절대 위반 금지]",
-            "1. 실제 판매 상품(첨부 사진의 실물 외형·빛·질감)이 1막과 2막 내내 화면 핵심 위치에 분명히 보이고 작동해야 합니다. (차 마시기·잡담 등 상품이 화면에서 사라지는 엉뚱한 행동 절대 금지!)",
-            "2. 상품의 실제 카테고리와 용도에 가장 잘 어울리는 구매 트리거 공간·상황을 선택하세요. (예: 다이어리/문구 → 감성 카페·책상에서 직접 손으로 필기하고 속지를 넘기는 장면 / 가습기 → 건조한 거실·침실 테이블 위에서 3구 미세 미스트가 촉촉하게 퍼지는 장면 / 넥워머 → 찬바람 부는 야외 산책·라이딩 착용 장면 / 센서무드등 → 밤 거실·침실 벽면 은은한 조명 장면. 상품과 무관한 조명·침실 등을 절대 억지로 넣지 마세요!)",
+            "1. 실제 판매 상품(첨부 사진의 실물 외형·빛·질감)이 전 구간 화면 핵심 위치에 분명히 보이고 작동해야 합니다. (단조롭게 책만 읽거나, 상품이 화면에서 사라지는 정적인 장면 절대 금지!)",
+            "2. 시청자 시선을 3초 안에 사로잡는 **다공간·다구도 훅(Hook) 연출**을 설계하세요. 한 방·한 구도에 16초 내내 멈춰 있지 말고, 상품이 가장 잘 팔리는 2~3개 실사용 공간·상황을 리드미컬하게 전환하세요! (예: 2L 3구 가습기 → [컷1] 사무실 책상 노트북 옆 USB 연결·풍성한 3구 미스트 분사 훅 → [컷2] 거실 소파 테이블 2L 대용량 촉촉함 → [컷3] 밤 침실 협탁 은은한 무드등+저소음 취침 가습 / 6공 다이어리 속지 → [컷1] 6공 금속 링에 도트 속지 끼우기 클로즈업 → [컷2] 햇살 카페 책상 깔끔한 필기·외곽 모서리 페이지 넘김 → [컷3] 완성된 다이어리 만족감 클로즈업 / 넥워머 → [컷1] 찬바람 현관 착용 → [컷2] 겨울 야외 라이딩·산책 실착 → [컷3] 따뜻한 미소 클로즈업)",
             "3. 자막·대사 없이도 화면만 보고 '일상 속 필요 → 실제 상품 사용(해결) → 만족감(갖고 싶음)'이 3초 만에 이해되도록 시각적 행동과 상품 클로즈업을 중심으로 쓰세요.",
             f"4. [물리적 구조·사용법 필수 준수] {_get_product_physical_mechanics_rules(product.product_name)}",
             f"- 상품명: {product.product_name}",
@@ -881,6 +881,157 @@ def _build_act_video_prompt(product: Product, scenario: dict[str, Any], act_num:
     )
 
 
+def _build_multi_space_cut_plan(
+    product: Product,
+    scenario: dict[str, Any],
+    custom_scenario: str | None = None,
+) -> list[dict[str, Any]] | None:
+    """Build a dynamic 3-space commercial cut plan (4s + 4s + 6s = 14s live-action, same cost as 16s 2-act!)
+    for products that shine across multiple real-world environments (e.g., Office Desk -> Living Room -> Bedroom).
+    Returns None for wall-mounted sensor lamps (which keep their dedicated 2-act living->bedroom flow).
+    """
+    if _is_wall_sensor_lamp(product.product_name):
+        return None
+
+    combined_txt = f"{product.product_name or ''} {custom_scenario or ''} {scenario.get('scenario_summary') or ''}".lower()
+    is_humidifier = _is_humidifier_item(product.product_name)
+    has_multi_space_words = sum(
+        1 for kw in ("거실", "사무실", "책상", "침실", "침대", "카페", "야외", "출근", "현관") if kw in combined_txt
+    ) >= 2
+
+    if is_humidifier:
+        return [
+            {
+                "cut_no": 1,
+                "label": "사무실 책상 (USB 3구 미스트 훅)",
+                "duration": 4,
+                "keyframe_prompt": (
+                    f"Bright modern Korean office desk in crisp daytime natural window light: a sleek laptop, coffee mug, and ONLY ONE exact tabletop humidifier "
+                    f"({product.product_name}) matching the reference photo's exact white cylindrical upper cap, power button, clear 2L cylindrical water tank with 3 white internal filter tubes, "
+                    f"resting neatly beside the laptop. Rich silky white cool mist visibly rises from the top nozzles. "
+                    f"A stylish Korean woman in a crisp shirt reaches gently to tap the power button with an immediate refreshed smile. "
+                    f"Razor-sharp 35mm commercial cinema photography, full-bleed vertical frame, NO text, NO watermark."
+                ),
+                "video_prompt": (
+                    f"Dynamic 4-second 35mm Korean commercial opening hook on a bright modern office desk beside a laptop. "
+                    f"Maintain the exact tabletop humidifier ({product.product_name}) with transparent 2L water tank and white top cap from the opening frame. "
+                    f"The Korean woman taps the power button; immediately abundant silky cool mist bursts visibly upward from the top nozzles into the crisp sunlit air "
+                    f"as she relaxes her shoulders with instant relief. Smooth subtle cinema push-in, razor-sharp focus, NO text, NO watermark."
+                ),
+            },
+            {
+                "cut_no": 2,
+                "label": "거실 소파 테이블 (2L 대용량 촉촉한 공간)",
+                "duration": 4,
+                "keyframe_prompt": (
+                    f"Stylish warm late-afternoon Korean apartment living room: a cozy beige fabric sofa and natural wood coffee table in the foreground. "
+                    f"Sitting prominently on the wooden coffee table is ONLY ONE exact tabletop humidifier ({product.product_name}) matching the reference photo's exact white upper cap, "
+                    f"clear 2L cylindrical water tank filled with clear water and 3 white filter tubes, releasing rich fine cool mist across the cozy living room. "
+                    f"The same Korean woman relaxes comfortably on the sofa nearby enjoying the fresh comfortable air. "
+                    f"Razor-sharp 35mm cinema still, warm golden hour sunlight through sheer curtains, full-bleed vertical frame, NO text, NO watermark."
+                ),
+                "video_prompt": (
+                    f"Dynamic 4-second 35mm Korean lifestyle commercial cut in a warm golden-hour living room. "
+                    f"Maintain the exact tabletop 2L humidifier ({product.product_name}) on the wooden coffee table steadily releasing lush, abundant fine cool mist "
+                    f"catching the warm afternoon light while the Korean woman relaxes happily on the sofa breathing comfortably. "
+                    f"Smooth gentle cinema tracking shot around the misting humidifier, crisp focus, NO text, NO watermark."
+                ),
+            },
+            {
+                "cut_no": 3,
+                "label": "밤 침실 협탁 (은은한 무드등 · 저소음 취침)",
+                "duration": 6,
+                "keyframe_prompt": (
+                    f"Cozy late-night Korean bedroom (11 PM) with a neatly made ivory-white linen bed and dark midnight-navy city night window on the right (ZERO daylight). "
+                    f"Sitting cleanly on the wooden bedside nightstand beside the bed is ONLY ONE exact tabletop humidifier ({product.product_name}) matching the reference photo, "
+                    f"emitting a soft warm gentle ambient mood glow from its top rim while wispy fine cool mist drifts gently upward. "
+                    f"The same Korean woman rests peacefully on her soft pillow under the white duvet beside the glowing nightstand humidifier with a calm serene smile. "
+                    f"Razor-sharp 35mm cinema still, soft cozy balanced night exposure (NOT pitch-black, NOT overly bright), NO wall-mounted lamp, NO text, NO watermark."
+                ),
+                "video_prompt": (
+                    f"Serene 6-second 35mm Korean commercial closing cut in a cozy nighttime bedroom with dark blue night city window. "
+                    f"Maintain the exact tabletop 2L humidifier ({product.product_name}) on the wooden bedside nightstand glowing with a gentle warm ambient mood light "
+                    f"and steadily releasing whisper-quiet fine mist upward. The Korean woman lies comfortably on her soft pillow, pulls the cozy duvet up gently, "
+                    f"and closes her eyes with a peaceful contented smile bathed in the soft bedtime glow. Smooth slow cinema push-in, crisp sharpness, NO text, NO watermark."
+                ),
+            },
+        ]
+
+    if has_multi_space_words:
+        scenes = list(scenario.get("scenes") or [])
+        s1 = str((scenes[0] if len(scenes) > 0 else {}).get("visual_prompt_en") or "Dynamic opening product hook in Space 1")
+        s2 = str((scenes[1] if len(scenes) > 1 else {}).get("visual_prompt_en") or "Second real-world usage angle in Space 2")
+        s3 = str((scenes[2] if len(scenes) > 2 else (scenes[-1] if scenes else {})).get("visual_prompt_en") or "Warm emotional closing moment in Space 3")
+        mech = _get_product_physical_mechanics_rules(product.product_name)
+        return [
+            {
+                "cut_no": 1,
+                "label": "공간 1 · 3초 훅",
+                "duration": 4,
+                "keyframe_prompt": f"FULL-BLEED vertical Korean 35mm commercial still featuring the EXACT product ({product.product_name}). {mech} Scene 1 hook: {s1}. Crisp sharp focus, NO text, NO watermark.",
+                "video_prompt": f"Dynamic 4-second 35mm commercial opening hook preserving the exact product ({product.product_name}) from the opening frame. {mech} {s1}. Smooth cinema motion, NO text, NO watermark.",
+            },
+            {
+                "cut_no": 2,
+                "label": "공간 2 · 핵심 활용",
+                "duration": 4,
+                "keyframe_prompt": f"FULL-BLEED vertical Korean 35mm commercial still in a DISTINCT second everyday setting featuring the EXACT product ({product.product_name}). {mech} Scene 2: {s2}. Crisp sharp focus, NO text, NO watermark.",
+                "video_prompt": f"Dynamic 4-second 35mm commercial cut in a fresh everyday setting showing the exact product ({product.product_name}) in real use. {mech} {s2}. Smooth cinema motion, NO text, NO watermark.",
+            },
+            {
+                "cut_no": 3,
+                "label": "공간 3 · 만족 클라이맥스",
+                "duration": 6,
+                "keyframe_prompt": f"FULL-BLEED vertical Korean 35mm commercial closing still featuring the EXACT product ({product.product_name}) with warm emotional satisfaction. {mech} Scene 3: {s3}. Crisp sharp focus, NO text, NO watermark.",
+                "video_prompt": f"Warm 6-second 35mm commercial closing shot maintaining the exact product ({product.product_name}) with genuine user satisfaction. {mech} {s3}. Smooth slow push-in, NO text, NO watermark.",
+            },
+        ]
+
+    return None
+
+
+def _compose_custom_cut_keyframe(
+    product: Product,
+    cut_prompt: str,
+    ref_data_uri: str | None,
+    or_key: str,
+    aspect_ratio: str,
+    out_path: Path,
+) -> tuple[str | None, str, str]:
+    """Generate and Vision-QA inspect a dedicated keyframe for Cut 1 / Cut 2 / Cut 3."""
+    if not or_key:
+        return ref_data_uri, "", "키프레임 기본 원본 사용"
+
+    cur_prompt = cut_prompt
+    used_model = ""
+    data_uri = ref_data_uri
+    qa_note = ""
+    for attempt in range(2):
+        img_bytes, _, used_model = openrouter_generate_image(
+            api_key=or_key,
+            prompt=cur_prompt,
+            aspect_ratio=aspect_ratio or "9:16",
+            ref_image_data_uri=ref_data_uri,
+            timeout=65,
+        )
+        pil_img = _trim_dark_letterbox_bars(Image.open(io.BytesIO(img_bytes)).convert("RGB"))
+        target_sz = (720, 1280) if aspect_ratio == "9:16" else ((1280, 720) if aspect_ratio == "16:9" else (720, 720))
+        pil_img = ImageOps.fit(pil_img, target_sz, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+        buf = io.BytesIO()
+        pil_img.save(buf, format="JPEG", quality=92)
+        jpg_bytes = buf.getvalue()
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(jpg_bytes)
+        data_uri = f"data:image/jpeg;base64,{base64.b64encode(jpg_bytes).decode('ascii')}"
+
+        passed, qa_score, qa_fix = _inspect_keyframe_with_vision_qa(product, data_uri, or_key)
+        if passed or attempt == 1:
+            qa_note = f"{used_model} · 비전검수 {qa_score}점"
+            break
+        cur_prompt = f"{cut_prompt} CRITICAL FIX FROM PHYSICAL QA INSPECTOR: {qa_fix}."
+    return data_uri, f"/generated/{out_path.name}?v={int(time.time())}", qa_note
+
+
 def _extract_mastered_video_to_smartstore_gif(
     mastered_mp4_path: Path,
     gif_path: Path,
@@ -1040,132 +1191,200 @@ def generate_drama_shortform_for_product(
     first_frame_path = GENERATED_DIR / f"{slug}_drama_first_frame.jpg"
 
     clean_ratio = aspect_ratio if aspect_ratio in ("9:16", "16:9", "1:1") else "9:16"
-    # Default 18s => 2 continuous live-action acts (8s + 8s) + 2.6s Ruah Pick CTA outro = ~18.6s
+    # Default 18s => multi-cut live-action (either 3-space 4s+4s+6s OR 2-act 8s+8s) + 2.6s Ruah Pick CTA outro
     use_two_acts = int(duration_seconds or 18) >= 14
+    multi_cut_plan = _build_multi_space_cut_plan(product, scenario, custom_scenario) if use_two_acts else None
 
-    # ── AGENT 3: Visual Art Director (Full-bleed product-anchored Act 1 keyframe) ─
-    first_frame_uri, first_frame_url, visual_log = _compose_product_anchored_drama_first_frame(
-        product=product,
-        scenario=scenario,
-        ref_image_bytes=ref_bytes,
-        ref_mime=ref_mime,
-        or_key=or_key,
-        aspect_ratio=clean_ratio,
-        out_path=first_frame_path,
-    )
-    agent_logs.append(visual_log)
-
-    # ── AGENT 4: Film Production & Sound Mastering Director ─────────────────────
+    # ── AGENT 3 + AGENT 4: Visual Art Director (Vision QA) + Film Production ───
     provider_errors: list[str] = []
     used_engine = ""
+    first_frame_url = ""
 
     RAW_CLIPS_DIR.mkdir(parents=True, exist_ok=True)
     act1_raw = RAW_CLIPS_DIR / f"{slug}_act1_raw.mp4"
     act2_raw = RAW_CLIPS_DIR / f"{slug}_act2_raw.mp4"
+    act3_raw = RAW_CLIPS_DIR / f"{slug}_act3_raw.mp4"
+
+    ref_data_uri = (
+        f"data:{ref_mime};base64,{base64.b64encode(ref_bytes).decode('ascii')}"
+        if ref_bytes
+        else None
+    )
 
     with tempfile.TemporaryDirectory(prefix="acs_acts_") as tmp_acts:
         tmp_dir = Path(tmp_acts)
         clip_paths: list[Path] = []
 
-        # Shoot Act 1 (8s live-action cinema) -> persist immediately to RAW_CLIPS_DIR so paid footage is never lost!
-        act1_prompt = _build_act_video_prompt(product, scenario, act_num=1)
-        if or_key:
-            try:
-                b1, used_engine, _ = openrouter_generate_video(
-                    api_key=or_key,
-                    prompt=act1_prompt,
-                    first_frame_data_uri=first_frame_uri,
-                    aspect_ratio=clean_ratio,
-                    duration=8,
-                )
-                act1_raw.write_bytes(b1)
-                # Clear stale older Act 2 clip only after fresh Act 1 succeeded
-                if act2_raw.exists():
-                    try:
-                        act2_raw.unlink()
-                    except Exception:
-                        pass
-                clip_paths.append(act1_raw)
-            except Exception as e:
-                provider_errors.append(f"Act1 OpenRouter: {str(e)[:200]}")
-
-        # STRICT ANTI-SLIDESHOW GATE: Act 1 real video MUST succeed
-        if not clip_paths or not act1_raw.exists() or act1_raw.stat().st_size < 5000:
-            raise ShortformGenerationError(_format_human_failure_reason(provider_errors))
-
-        # Shoot Act 2 (8s): either seamless continuation from Act 1's last frame OR
-        # a dedicated Act 2 location keyframe (e.g., Living Room 1 unit -> Bedroom 1 unit for 1+1 storytelling!)
-        if use_two_acts and or_key:
-            try:
-                act2_prompt = _build_act_video_prompt(product, scenario, act_num=2)
-                is_wall_lamp_act2 = _is_wall_sensor_lamp(product.product_name)
-                is_space_change = is_wall_lamp_act2 and any(
-                    k in (str(custom_scenario or "") + " " + str(scenario.get("scenario_summary") or ""))
-                    for k in ("침대", "침실", "거실", "공간", "방으로", "이동", "bedroom", "1+1")
-                )
-                act2_anchor_uri: str | None = None
-                if is_space_change and first_frame_path.exists():
-                    # Compose Act 2 second-space bedroom keyframe ONLY for wall-mounted sensor mood lights
-                    act2_frame_path = GENERATED_DIR / f"{slug}_drama_act2_frame.jpg"
-                    act2_scenes = [s for s in scenes if int(s.get("act") or (1 if s.get("scene_no", 1) <= 2 else 2)) == 2]
-                    act2_hint = " ".join(str(s.get("visual_prompt_en") or "") for s in act2_scenes)
-                    act2_img_prompt = (
-                        f"FULL-BLEED edge-to-edge vertical {clean_ratio} Korean cinema film still (NO black/white bars). "
-                        f"NEW CAMERA ANGLE INSIDE A COZY NIGHTTIME KOREAN BEDROOM: A razor-sharp medium bedroom shot clearly showing a cozy ivory-white linen bed "
-                        f"and dark midnight-navy night city window on the right (ZERO daylight). "
-                        f"Keep the EXACT same solo Korean woman (same face, hair, beige loungewear) from the reference image standing beside her bed ready to lie down. "
-                        f"STRICT RULES: (1) STRICTLY ONLY ONE WOMAN ALONE IN THE ROOM — NEVER two women, NEVER a man, NEVER a friend! "
-                        f"(2) Show ONLY ONE SINGLE compact round wireless wall-mounted sensor light ({product.product_name}) mounted alone on the bedroom wall beside the headboard "
-                        f"emitting an even 360-degree warm honey-amber (~3000K) halo (NEVER two lights, NEVER a lampshade, NEVER a table stand!). "
-                        f"Scene detail: {act2_hint}. 35mm cinema lens, sharp balanced cozy night exposure, NO text, NO watermark."
+        if multi_cut_plan and or_key:
+            # ── 3-SPACE DYNAMIC COMMERCIAL MODE (e.g. Office Desk 4s -> Living Room 4s -> Bedroom 6s) ─
+            cut_raw_files = [act1_raw, act2_raw, act3_raw]
+            cut_frame_files = [
+                first_frame_path,
+                GENERATED_DIR / f"{slug}_drama_act2_frame.jpg",
+                GENERATED_DIR / f"{slug}_drama_act3_frame.jpg",
+            ]
+            qa_summaries: list[str] = []
+            for idx, cut in enumerate(multi_cut_plan[:3]):
+                c_frame_path = cut_frame_files[idx]
+                c_raw_path = cut_raw_files[idx]
+                try:
+                    c_uri, c_url, c_qa = _compose_custom_cut_keyframe(
+                        product=product,
+                        cut_prompt=str(cut["keyframe_prompt"]),
+                        ref_data_uri=ref_data_uri,
+                        or_key=or_key,
+                        aspect_ratio=clean_ratio,
+                        out_path=c_frame_path,
                     )
-                    try:
-                        act1_ref_uri = (
-                            f"data:image/jpeg;base64,{base64.b64encode(first_frame_path.read_bytes()).decode('ascii')}"
-                        )
-                        img2_bytes, _, _ = openrouter_generate_image(
-                            api_key=or_key,
-                            prompt=act2_img_prompt,
-                            aspect_ratio=clean_ratio,
-                            ref_image_data_uri=act1_ref_uri,
-                            timeout=65,
-                        )
-                        pil2 = _trim_dark_letterbox_bars(Image.open(io.BytesIO(img2_bytes)).convert("RGB"))
-                        target_sz = (720, 1280) if clean_ratio == "9:16" else ((1280, 720) if clean_ratio == "16:9" else (720, 720))
-                        pil2 = ImageOps.fit(pil2, target_sz, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
-                        buf2 = io.BytesIO()
-                        pil2.save(buf2, format="JPEG", quality=92)
-                        act2_frame_path.write_bytes(buf2.getvalue())
-                        act2_anchor_uri = f"data:image/jpeg;base64,{base64.b64encode(buf2.getvalue()).decode('ascii')}"
-                    except Exception:
-                        act2_anchor_uri = None
+                    if idx == 0 and c_url:
+                        first_frame_url = c_url
+                    qa_summaries.append(f"컷{idx + 1}({cut['label']}: {c_qa})")
+                except Exception:
+                    c_uri = ref_data_uri
 
-                if not act2_anchor_uri:
-                    act1_last_jpg = extract_last_frame_jpeg(act1_raw, tmp_dir / "act1_last.jpg")
-                    act2_anchor_uri = (
-                        f"data:image/jpeg;base64,{base64.b64encode(act1_last_jpg.read_bytes()).decode('ascii')}"
+                try:
+                    b_cut, eng_cut, _ = openrouter_generate_video(
+                        api_key=or_key,
+                        prompt=str(cut["video_prompt"]),
+                        first_frame_data_uri=c_uri,
+                        aspect_ratio=clean_ratio,
+                        duration=int(cut.get("duration") or 4),
                     )
+                    c_raw_path.write_bytes(b_cut)
+                    if idx == 0:
+                        for stale in (act2_raw, act3_raw):
+                            if stale.exists():
+                                try:
+                                    stale.unlink()
+                                except Exception:
+                                    pass
+                    if c_raw_path.exists() and c_raw_path.stat().st_size > 5000:
+                        clip_paths.append(c_raw_path)
+                        used_engine = eng_cut or used_engine
+                except Exception as e:
+                    provider_errors.append(f"Cut{idx + 1} OpenRouter: {str(e)[:200]}")
+                    if idx == 0:
+                        break
 
-                b2, eng2, _ = openrouter_generate_video(
-                    api_key=or_key,
-                    prompt=act2_prompt,
-                    first_frame_data_uri=act2_anchor_uri,
-                    aspect_ratio=clean_ratio,
-                    duration=8,
-                )
-                act2_raw.write_bytes(b2)
-                if act2_raw.exists() and act2_raw.stat().st_size > 5000:
-                    clip_paths.append(act2_raw)
-                    used_engine = eng2 or used_engine
-            except Exception as e:
-                # If Act 2 hits a transient provider error, keep Act 1 rather than throwing away paid Act 1 clip
-                agent_logs.append(
-                    {
-                        "agent": "Agent 4 · 촬영·사운드 감독 (2막 참고)",
-                        "status": "PARTIAL",
-                        "note": f"2막 연속 촬영 일시 오류로 1막+엔딩 구성으로 마스터링 ({str(e)[:120]})",
-                    }
-                )
+            agent_logs.append(
+                {
+                    "agent": "Agent 3 · 다공간 비주얼 아트 디렉터 + 비전 물리 검수",
+                    "status": "COMPLETED" if clip_paths else "FAILED",
+                    "note": f"3공간 멀티컷 키프레임·비전 검수 완료 ({' / '.join(qa_summaries)})",
+                }
+            )
+            if not clip_paths or not act1_raw.exists() or act1_raw.stat().st_size < 5000:
+                raise ShortformGenerationError(_format_human_failure_reason(provider_errors))
+        else:
+            # ── CLASSIC 2-ACT CINEMA MODE (e.g. Wall Sensor Lamp Living Room -> Bedroom) ─
+            first_frame_uri, first_frame_url, visual_log = _compose_product_anchored_drama_first_frame(
+                product=product,
+                scenario=scenario,
+                ref_image_bytes=ref_bytes,
+                ref_mime=ref_mime,
+                or_key=or_key,
+                aspect_ratio=clean_ratio,
+                out_path=first_frame_path,
+            )
+            agent_logs.append(visual_log)
+
+            # Shoot Act 1 (8s live-action cinema) -> persist immediately to RAW_CLIPS_DIR so paid footage is never lost!
+            act1_prompt = _build_act_video_prompt(product, scenario, act_num=1)
+            if or_key:
+                try:
+                    b1, used_engine, _ = openrouter_generate_video(
+                        api_key=or_key,
+                        prompt=act1_prompt,
+                        first_frame_data_uri=first_frame_uri,
+                        aspect_ratio=clean_ratio,
+                        duration=8,
+                    )
+                    act1_raw.write_bytes(b1)
+                    # Clear stale older Act 2/3 clips only after fresh Act 1 succeeded
+                    for stale in (act2_raw, act3_raw):
+                        if stale.exists():
+                            try:
+                                stale.unlink()
+                            except Exception:
+                                pass
+                    clip_paths.append(act1_raw)
+                except Exception as e:
+                    provider_errors.append(f"Act1 OpenRouter: {str(e)[:200]}")
+
+            # STRICT ANTI-SLIDESHOW GATE: Act 1 real video MUST succeed
+            if not clip_paths or not act1_raw.exists() or act1_raw.stat().st_size < 5000:
+                raise ShortformGenerationError(_format_human_failure_reason(provider_errors))
+
+            # Shoot Act 2 (8s): dedicated Act 2 location keyframe for space transitions OR seamless continuation
+            if use_two_acts and or_key:
+                try:
+                    act2_prompt = _build_act_video_prompt(product, scenario, act_num=2)
+                    is_wall_lamp_act2 = _is_wall_sensor_lamp(product.product_name)
+                    is_space_change = is_wall_lamp_act2 and any(
+                        k in (str(custom_scenario or "") + " " + str(scenario.get("scenario_summary") or ""))
+                        for k in ("침대", "침실", "거실", "공간", "방으로", "이동", "bedroom", "1+1")
+                    )
+                    act2_anchor_uri: str | None = None
+                    if is_space_change and first_frame_path.exists():
+                        act2_frame_path = GENERATED_DIR / f"{slug}_drama_act2_frame.jpg"
+                        act2_scenes = [s for s in scenes if int(s.get("act") or (1 if s.get("scene_no", 1) <= 2 else 2)) == 2]
+                        act2_hint = " ".join(str(s.get("visual_prompt_en") or "") for s in act2_scenes)
+                        act2_img_prompt = (
+                            f"FULL-BLEED edge-to-edge vertical {clean_ratio} Korean cinema film still (NO black/white bars). "
+                            f"NEW CAMERA ANGLE INSIDE A COZY NIGHTTIME KOREAN BEDROOM: A razor-sharp medium bedroom shot clearly showing a cozy ivory-white linen bed "
+                            f"and dark midnight-navy night city window on the right (ZERO daylight). "
+                            f"Keep the EXACT same solo Korean woman (same face, hair, beige loungewear) from the reference image standing beside her bed ready to lie down. "
+                            f"STRICT RULES: (1) STRICTLY ONLY ONE WOMAN ALONE IN THE ROOM — NEVER two women, NEVER a man, NEVER a friend! "
+                            f"(2) Show ONLY ONE SINGLE compact round wireless wall-mounted sensor light ({product.product_name}) mounted alone on the bedroom wall beside the headboard "
+                            f"emitting an even 360-degree warm honey-amber (~3000K) halo (NEVER two lights, NEVER a lampshade, NEVER a table stand!). "
+                            f"Scene detail: {act2_hint}. 35mm cinema lens, sharp balanced cozy night exposure, NO text, NO watermark."
+                        )
+                        try:
+                            act1_ref_uri = (
+                                f"data:image/jpeg;base64,{base64.b64encode(first_frame_path.read_bytes()).decode('ascii')}"
+                            )
+                            img2_bytes, _, _ = openrouter_generate_image(
+                                api_key=or_key,
+                                prompt=act2_img_prompt,
+                                aspect_ratio=clean_ratio,
+                                ref_image_data_uri=act1_ref_uri,
+                                timeout=65,
+                            )
+                            pil2 = _trim_dark_letterbox_bars(Image.open(io.BytesIO(img2_bytes)).convert("RGB"))
+                            target_sz = (720, 1280) if clean_ratio == "9:16" else ((1280, 720) if clean_ratio == "16:9" else (720, 720))
+                            pil2 = ImageOps.fit(pil2, target_sz, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+                            buf2 = io.BytesIO()
+                            pil2.save(buf2, format="JPEG", quality=92)
+                            act2_frame_path.write_bytes(buf2.getvalue())
+                            act2_anchor_uri = f"data:image/jpeg;base64,{base64.b64encode(buf2.getvalue()).decode('ascii')}"
+                        except Exception:
+                            act2_anchor_uri = None
+
+                    if not act2_anchor_uri:
+                        act1_last_jpg = extract_last_frame_jpeg(act1_raw, tmp_dir / "act1_last.jpg")
+                        act2_anchor_uri = (
+                            f"data:image/jpeg;base64,{base64.b64encode(act1_last_jpg.read_bytes()).decode('ascii')}"
+                        )
+
+                    b2, eng2, _ = openrouter_generate_video(
+                        api_key=or_key,
+                        prompt=act2_prompt,
+                        first_frame_data_uri=act2_anchor_uri,
+                        aspect_ratio=clean_ratio,
+                        duration=8,
+                    )
+                    act2_raw.write_bytes(b2)
+                    if act2_raw.exists() and act2_raw.stat().st_size > 5000:
+                        clip_paths.append(act2_raw)
+                        used_engine = eng2 or used_engine
+                except Exception as e:
+                    agent_logs.append(
+                        {
+                            "agent": "Agent 4 · 촬영·사운드 감독 (2막 참고)",
+                            "status": "PARTIAL",
+                            "note": f"2막 연속 촬영 일시 오류로 1막+엔딩 구성으로 마스터링 ({str(e)[:120]})",
+                        }
+                    )
 
         # Build timed dialogue lines (2-speaker Korean TTS) & timed subtitle cues
         live_acts_sec = 8.0 * len(clip_paths)
@@ -1291,12 +1510,12 @@ def generate_drama_shortform_for_product(
 
 
 def get_saved_raw_clips(product: Product, ts: int | None = None) -> tuple[list[Path], list[str]]:
-    """Return persistently archived paid Act 1 / Act 2 raw MP4 clips for zero-cost recovery."""
+    """Return persistently archived paid Act 1 / Act 2 / Act 3 raw MP4 clips for zero-cost recovery."""
     slug = _safe_slug(product.supplier_product_code or product.id)
     v = ts if ts is not None else int(time.time())
     paths: list[Path] = []
     urls: list[str] = []
-    for act_no in (1, 2):
+    for act_no in (1, 2, 3):
         p = RAW_CLIPS_DIR / f"{slug}_act{act_no}_raw.mp4"
         if p.exists() and p.stat().st_size > 5000:
             paths.append(p)
