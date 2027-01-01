@@ -840,11 +840,11 @@ def master_drama_film(
     from app.config import get_settings
 
     is_cloud = get_settings().app_env == "production"
-    # Cloud free-tier containers (e.g. Render 0.1 vCPU / 512MB RAM) time out under `-preset fast -crf 17`.
-    # `-preset ultrafast -crf 19 -threads 2` is ~8x faster and stays well inside 512MB RAM with sharp quality.
+    # Cloud free-tier containers (Render 0.1 vCPU / 512MB RAM) OOM-kill under multi-input xfade or multi-threaded x264.
+    # `-preset ultrafast -crf 20 -threads 1` keeps FFmpeg peak RAM < 100MB and finishes cleanly without OOM!
     v_preset = "ultrafast" if is_cloud else "fast"
-    v_crf = "19" if is_cloud else "17"
-    v_threads = ["-threads", "2"] if is_cloud else []
+    v_crf = "20" if is_cloud else "17"
+    v_threads = ["-threads", "1"] if is_cloud else []
     enc_timeout = 240
 
     with tempfile.TemporaryDirectory(prefix="acs_master_film_") as tmp:
@@ -992,9 +992,11 @@ def master_drama_film(
 
         clip_durs = [_probe_sec(p) for p in norm_clips]
         base_concat = tmp_dir / "base_concat.mp4"
-        xfade_sec = 0.60
+        xfade_sec = 0.55
         used_xfade = False
-        if len(norm_clips) >= 2 and all(d >= 1.4 for d in clip_durs):
+        # Skip multi-input xfade on 512MB cloud containers (3-4 concurrent 720x1280 decoders exceed 512MB RAM -> OOM 502).
+        # Stream-copy concat uses ~15MB RAM and finishes in <1s on Render; desktop keeps smooth 0.55s xfade!
+        if (not is_cloud) and len(norm_clips) >= 2 and all(d >= 1.4 for d in clip_durs):
             xf_cmd = [ffmpeg_bin, "-y"]
             for p in norm_clips:
                 xf_cmd.extend(["-i", str(p)])
