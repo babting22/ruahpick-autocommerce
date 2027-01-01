@@ -522,8 +522,8 @@ class TestContentGeneratorPhase2:
         assert "92점" in log["note"]
         db.close()
 
-    def test_humidifier_uses_dynamic_3_space_cut_plan_office_living_bedroom(self):
-        """2L 3구 가습기는 단조로운 1공간 반복이 아니라 사무실 책상(4s)->거실(4s)->밤 침실(6s) 3공간 멀티컷 플랜을 자동 구성해야 함."""
+    def test_ai_driven_cut_plan_respects_dynamic_2_or_3_cuts_without_hardcoded_template(self):
+        """고정 템플릿 대신 Agent 1/2가 상품 활용성에 따라 설계한 cuts(2컷 또는 3컷)를 그대로 실행하되 물리 규칙을 주입해야 함."""
         from app.engines import shortform_generator as sg
 
         hum = Product(
@@ -538,11 +538,20 @@ class TestContentGeneratorPhase2:
             expected_margin_rate=24.0,
             stock_qty=100,
         )
-        plan = sg._build_multi_space_cut_plan(hum, {"scenario_summary": "거실 사무실 침실 가습기"})
+        # When scenario has no cuts array -> returns None (no forced hardcoded template!)
+        assert sg._build_multi_space_cut_plan(hum, {"scenario_summary": "기본"}) is None
+
+        # When AI plans 3 utility-driven cuts -> preserves all 3 cuts with physical mechanics guardrails
+        ai_scenario = {
+            "cuts": [
+                {"cut_no": 1, "label": "사무실 책상", "duration": 4, "new_keyframe": True, "keyframe_prompt_en": "Office desk laptop mist", "video_prompt_en": "Mist rises at desk"},
+                {"cut_no": 2, "label": "거실 테이블", "duration": 4, "new_keyframe": True, "keyframe_prompt_en": "Living room coffee table mist", "video_prompt_en": "Abundant 2L mist"},
+                {"cut_no": 3, "label": "밤 침실 협탁", "duration": 6, "new_keyframe": True, "keyframe_prompt_en": "Cozy bedroom nightstand glow", "video_prompt_en": "Soft sleep glow"},
+            ]
+        }
+        plan = sg._build_multi_space_cut_plan(hum, ai_scenario)
         assert plan is not None
         assert len(plan) == 3
         assert [c["duration"] for c in plan] == [4, 4, 6]
-        assert "office desk" in plan[0]["keyframe_prompt"].lower()
-        assert "living room" in plan[1]["keyframe_prompt"].lower()
-        assert "bedroom" in plan[2]["keyframe_prompt"].lower()
-        assert "wall-mounted" not in plan[0]["video_prompt"].lower()
+        assert all("TABLETOP HUMIDIFIER" in c["keyframe_prompt"] for c in plan)
+        assert plan[0]["new_keyframe"] is True and plan[1]["new_keyframe"] is True

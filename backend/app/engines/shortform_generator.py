@@ -508,8 +508,8 @@ def _run_quality_critic_agent(
             "1. 보는 사람이 '우리 집에도 꼭 필요하다'고 느끼는 명확한 구매 트리거 상황(예: 무드등→부부 취침 전 침실, 건조대→좁은 공간 정리 등)인가?",
             "2. 1막과 2막 내내 실제 판매 상품이 화면에서 사라지지 않고 핵심 기능/매력이 시각적으로 돋보이는가? (상품과 무관한 행동으로 빠지면 즉시 반려·재작성!)",
             "3. 자막·대사가 없어도 화면만 보고 제품의 효익(불편 해결 → 편안한 만족)이 직관적으로 전달되는가?",
-            "4. 1막(0~8초)에서 2막(8~16초)으로 같은 공간·같은 조명·같은 상품이 자연스럽게 이어지는가?",
-            "5. 각 visual_prompt_en이 텍스트/워터마크 없이 영화 촬영 지시문과 상품 클로즈업으로 구체적인가?",
+            "4. 단조롭지 않은가? 한 구도에 16초 내내 멈춰 있지 않고, 이 상품의 실제 활용성·매력에 딱 맞게 1~3개 공간/상황(예: 1공간 집중 드라마, 2공간 대비, 3공간 활용 등 상품에 가장 효과적인 구성)이 리드미컬하게 전개되는가?",
+            "5. 각 visual_prompt_en 및 cuts[].keyframe_prompt_en / cuts[].video_prompt_en이 상품의 물리적 구조·사용법에 정확히 맞고 텍스트/워터마크 없이 구체적인가?",
             f"- 대상 상품: {product.product_name} (단품 {product.hook_option_price:,}원)",
             f"- 초안 JSON:\n{json.dumps(draft_scenario, ensure_ascii=False)}",
             "반드시 아래 순수 JSON으로만 응답하세요:",
@@ -517,7 +517,7 @@ def _run_quality_critic_agent(
             '  "score": 92,',
             '  "revised": true,',
             '  "critique_summary": "검수 의견 및 개선 포인트 1~2문장",',
-            '  "final_scenario": { ... 개선된 전체 시나리오 JSON (drama_title, curiosity_line, scenario_summary, bgm_mood, store_cta_text, outro_narration, hook_0_3s, body_3_12s, cta_12_15s, scenes[4]) ... }',
+            '  "final_scenario": { ... 개선된 전체 시나리오 JSON (drama_title, curiosity_line, scenario_summary, bgm_mood, store_cta_text, outro_narration, hook_0_3s, body_3_12s, cta_12_15s, scenes[4], cuts[2~3]) ... }',
             "}",
         ]
     )
@@ -586,7 +586,7 @@ def generate_drama_scenario(
             "단순히 분위기만 예쁜 영상이 아니라, 보는 사람이 '저거 우리 집에도 꼭 있어야겠다!' 하고 바로 사고 싶어지는 **18초(1막 8초 + 2막 8초 + 루아픽 엔딩 2.6초) 무자막·무대사 순수 시네마 시나리오**를 설계하세요.",
             "[구매 전환 필수 연출 3원칙 — 절대 위반 금지]",
             "1. 실제 판매 상품(첨부 사진의 실물 외형·빛·질감)이 전 구간 화면 핵심 위치에 분명히 보이고 작동해야 합니다. (단조롭게 책만 읽거나, 상품이 화면에서 사라지는 정적인 장면 절대 금지!)",
-            "2. 시청자 시선을 3초 안에 사로잡는 **다공간·다구도 훅(Hook) 연출**을 설계하세요. 한 방·한 구도에 16초 내내 멈춰 있지 말고, 상품이 가장 잘 팔리는 2~3개 실사용 공간·상황을 리드미컬하게 전환하세요! (예: 2L 3구 가습기 → [컷1] 사무실 책상 노트북 옆 USB 연결·풍성한 3구 미스트 분사 훅 → [컷2] 거실 소파 테이블 2L 대용량 촉촉함 → [컷3] 밤 침실 협탁 은은한 무드등+저소음 취침 가습 / 6공 다이어리 속지 → [컷1] 6공 금속 링에 도트 속지 끼우기 클로즈업 → [컷2] 햇살 카페 책상 깔끔한 필기·외곽 모서리 페이지 넘김 → [컷3] 완성된 다이어리 만족감 클로즈업 / 넥워머 → [컷1] 찬바람 현관 착용 → [컷2] 겨울 야외 라이딩·산책 실착 → [컷3] 따뜻한 미소 클로즈업)",
+            "2. **고정 템플릿 금지 — 상품 활용성 중심 자율 연출**: 무조건 2공간이나 3공간으로 정해두고 끼워 맞추지 마세요! 이 상품의 실제 강점과 고객이 구매하는 진짜 이유를 분석해서, **가장 구매 욕구를 자극하는 컷 수(2컷 또는 3컷, 총 12~16초)**와 공간·구도를 스스로 설계하세요. 여러 공간에서 쓰이는 상품(예: 거실·사무실·침실 가습기)이라면 공간을 전환해 활용성을 보여주고, 한 공간의 감성/디테일이 핵심인 상품이라면 클로즈업·실사용·감정선 변화로 후킹하세요.",
             "3. 자막·대사 없이도 화면만 보고 '일상 속 필요 → 실제 상품 사용(해결) → 만족감(갖고 싶음)'이 3초 만에 이해되도록 시각적 행동과 상품 클로즈업을 중심으로 쓰세요.",
             f"4. [물리적 구조·사용법 필수 준수] {_get_product_physical_mechanics_rules(product.product_name)}",
             f"- 상품명: {product.product_name}",
@@ -609,7 +609,12 @@ def generate_drama_scenario(
             '    {"scene_no": 2, "act": 1, "time_range": "4~8초", "speaker": "주인공", "dialogue": "짧은 연출 메모", "korean_subtitle": "장면2 요약", "narration": "공간1 상품 사용 및 이동", "visual_prompt_en": "English Act 1 beat 2: solo protagonist naturally operating the single product unit and transitioning calmly"},',
             '    {"scene_no": 3, "act": 2, "time_range": "8~12초", "speaker": "주인공", "dialogue": "짧은 연출 메모", "korean_subtitle": "장면3 요약", "narration": "공간2 상품 자연 작동", "visual_prompt_en": "English Act 2 beat 1: EXACT SAME solo protagonist alone (NO second person unless requested) in space 2 turning on/using 1 single matching product unit"},',
             '    {"scene_no": 4, "act": 2, "time_range": "12~16초", "speaker": "주인공", "dialogue": "짧은 연출 메모", "korean_subtitle": "장면4 요약", "narration": "만족스러운 클로즈업 엔딩", "visual_prompt_en": "English Act 2 closing solo shot showing genuine satisfaction with the exact product in real use, warm cinema bokeh"}',
-            "  ]",
+            '  ],',
+            '  "cuts": [',
+            '    {"cut_no": 1, "label": "컷1 공간/훅 요약", "duration": 4, "new_keyframe": true, "keyframe_prompt_en": "Full-bleed vertical 35mm commercial still for Cut 1 showing the exact product from reference image in its strongest hook moment (NO text, NO watermark)", "video_prompt_en": "4-second 35mm live-action commercial motion starting from Cut 1 keyframe (NO text, NO watermark)"},',
+            '    {"cut_no": 2, "label": "컷2 활용/변화 요약", "duration": 6, "new_keyframe": true, "keyframe_prompt_en": "Full-bleed vertical 35mm commercial still for Cut 2 showing a fresh angle or second real-world use case of the exact same product (NO text, NO watermark)", "video_prompt_en": "6-second 35mm live-action motion highlighting core product benefit (NO text, NO watermark)"}',
+            '  ]',
+            '  (참고: cuts 배열은 상품 활용성에 따라 2컷[예: 8+8초 또는 6+8초] 또는 3컷[예: 4+4+6초] 중 가장 설득력 있는 구성을 자유롭게 선택하세요. 공간/구도가 바뀌는 컷은 new_keyframe: true, 같은 공간 연속 동작은 new_keyframe: false로 지정하세요.)',
             "}",
         ]
     )
@@ -886,108 +891,61 @@ def _build_multi_space_cut_plan(
     scenario: dict[str, Any],
     custom_scenario: str | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Build a dynamic 3-space commercial cut plan (4s + 4s + 6s = 14s live-action, same cost as 16s 2-act!)
-    for products that shine across multiple real-world environments (e.g., Office Desk -> Living Room -> Bedroom).
-    Returns None for wall-mounted sensor lamps (which keep their dedicated 2-act living->bedroom flow).
+    """Convert Agent 1 + Agent 2's AI-designed `scenario['cuts']` into executable video cuts.
+
+    Never forces a fixed 2-space or 3-space cookie-cutter template: respects whatever 2-cut or 3-cut
+    structure the scenario director decided best showcases this product's real utility and buying hook,
+    while attaching strict product physical-mechanics guardrails to every cut.
     """
     if _is_wall_sensor_lamp(product.product_name):
         return None
 
-    combined_txt = f"{product.product_name or ''} {custom_scenario or ''} {scenario.get('scenario_summary') or ''}".lower()
-    is_humidifier = _is_humidifier_item(product.product_name)
-    has_multi_space_words = sum(
-        1 for kw in ("거실", "사무실", "책상", "침실", "침대", "카페", "야외", "출근", "현관") if kw in combined_txt
-    ) >= 2
+    raw_cuts = scenario.get("cuts")
+    if not isinstance(raw_cuts, list) or len(raw_cuts) < 2:
+        return None
 
-    if is_humidifier:
-        return [
+    mech = _get_product_physical_mechanics_rules(product.product_name)
+    cleaned: list[dict[str, Any]] = []
+    total_sec = 0
+    for idx, c in enumerate(raw_cuts[:3]):
+        if not isinstance(c, dict):
+            continue
+        raw_dur = int(c.get("duration") or (4 if len(raw_cuts) >= 3 and idx < 2 else 6))
+        # Clamp to Veo-friendly durations (4, 6, 8) and keep total <= 16s for cost efficiency
+        dur = 8 if raw_dur >= 7 else (6 if raw_dur >= 5 else 4)
+        if total_sec + dur > 16:
+            dur = 4
+        total_sec += dur
+
+        kf = str(c.get("keyframe_prompt_en") or c.get("keyframe_prompt") or "").strip()
+        vp = str(c.get("video_prompt_en") or c.get("video_prompt") or "").strip()
+        if not vp and not kf:
+            continue
+        if not kf:
+            kf = vp
+        if not vp:
+            vp = kf
+
+        cleaned.append(
             {
-                "cut_no": 1,
-                "label": "사무실 책상 (USB 3구 미스트 훅)",
-                "duration": 4,
+                "cut_no": idx + 1,
+                "label": str(c.get("label") or f"컷 {idx + 1}").strip(),
+                "duration": dur,
+                "new_keyframe": bool(c.get("new_keyframe", True)) if idx > 0 else True,
                 "keyframe_prompt": (
-                    f"Bright modern Korean office desk in crisp daytime natural window light: a sleek laptop, coffee mug, and ONLY ONE exact tabletop humidifier "
-                    f"({product.product_name}) matching the reference photo's exact white cylindrical upper cap, power button, clear 2L cylindrical water tank with 3 white internal filter tubes, "
-                    f"resting neatly beside the laptop. Rich silky white cool mist visibly rises from the top nozzles. "
-                    f"A stylish Korean woman in a crisp shirt reaches gently to tap the power button with an immediate refreshed smile. "
-                    f"Razor-sharp 35mm commercial cinema photography, full-bleed vertical frame, NO text, NO watermark."
+                    f"FULL-BLEED edge-to-edge vertical Korean 35mm commercial film still (NO black/white bars, NO text, NO watermark) "
+                    f"featuring ONLY the EXACT real product from the reference photo ({product.product_name}). "
+                    f"{mech} {kf}"
                 ),
                 "video_prompt": (
-                    f"Dynamic 4-second 35mm Korean commercial opening hook on a bright modern office desk beside a laptop. "
-                    f"Maintain the exact tabletop humidifier ({product.product_name}) with transparent 2L water tank and white top cap from the opening frame. "
-                    f"The Korean woman taps the power button; immediately abundant silky cool mist bursts visibly upward from the top nozzles into the crisp sunlit air "
-                    f"as she relaxes her shoulders with instant relief. Smooth subtle cinema push-in, razor-sharp focus, NO text, NO watermark."
+                    f"One continuous, unbroken, razor-sharp 35mm Korean commercial shot ({dur} seconds), full-bleed vertical frame, "
+                    f"preserving the exact real product ({product.product_name}) and clean sharp lighting from the opening frame. "
+                    f"{mech} {vp} NO text, NO watermark."
                 ),
-            },
-            {
-                "cut_no": 2,
-                "label": "거실 소파 테이블 (2L 대용량 촉촉한 공간)",
-                "duration": 4,
-                "keyframe_prompt": (
-                    f"Stylish warm late-afternoon Korean apartment living room: a cozy beige fabric sofa and natural wood coffee table in the foreground. "
-                    f"Sitting prominently on the wooden coffee table is ONLY ONE exact tabletop humidifier ({product.product_name}) matching the reference photo's exact white upper cap, "
-                    f"clear 2L cylindrical water tank filled with clear water and 3 white filter tubes, releasing rich fine cool mist across the cozy living room. "
-                    f"The same Korean woman relaxes comfortably on the sofa nearby enjoying the fresh comfortable air. "
-                    f"Razor-sharp 35mm cinema still, warm golden hour sunlight through sheer curtains, full-bleed vertical frame, NO text, NO watermark."
-                ),
-                "video_prompt": (
-                    f"Dynamic 4-second 35mm Korean lifestyle commercial cut in a warm golden-hour living room. "
-                    f"Maintain the exact tabletop 2L humidifier ({product.product_name}) on the wooden coffee table steadily releasing lush, abundant fine cool mist "
-                    f"catching the warm afternoon light while the Korean woman relaxes happily on the sofa breathing comfortably. "
-                    f"Smooth gentle cinema tracking shot around the misting humidifier, crisp focus, NO text, NO watermark."
-                ),
-            },
-            {
-                "cut_no": 3,
-                "label": "밤 침실 협탁 (은은한 무드등 · 저소음 취침)",
-                "duration": 6,
-                "keyframe_prompt": (
-                    f"Cozy late-night Korean bedroom (11 PM) with a neatly made ivory-white linen bed and dark midnight-navy city night window on the right (ZERO daylight). "
-                    f"Sitting cleanly on the wooden bedside nightstand beside the bed is ONLY ONE exact tabletop humidifier ({product.product_name}) matching the reference photo, "
-                    f"emitting a soft warm gentle ambient mood glow from its top rim while wispy fine cool mist drifts gently upward. "
-                    f"The same Korean woman rests peacefully on her soft pillow under the white duvet beside the glowing nightstand humidifier with a calm serene smile. "
-                    f"Razor-sharp 35mm cinema still, soft cozy balanced night exposure (NOT pitch-black, NOT overly bright), NO wall-mounted lamp, NO text, NO watermark."
-                ),
-                "video_prompt": (
-                    f"Serene 6-second 35mm Korean commercial closing cut in a cozy nighttime bedroom with dark blue night city window. "
-                    f"Maintain the exact tabletop 2L humidifier ({product.product_name}) on the wooden bedside nightstand glowing with a gentle warm ambient mood light "
-                    f"and steadily releasing whisper-quiet fine mist upward. The Korean woman lies comfortably on her soft pillow, pulls the cozy duvet up gently, "
-                    f"and closes her eyes with a peaceful contented smile bathed in the soft bedtime glow. Smooth slow cinema push-in, crisp sharpness, NO text, NO watermark."
-                ),
-            },
-        ]
+            }
+        )
 
-    if has_multi_space_words:
-        scenes = list(scenario.get("scenes") or [])
-        s1 = str((scenes[0] if len(scenes) > 0 else {}).get("visual_prompt_en") or "Dynamic opening product hook in Space 1")
-        s2 = str((scenes[1] if len(scenes) > 1 else {}).get("visual_prompt_en") or "Second real-world usage angle in Space 2")
-        s3 = str((scenes[2] if len(scenes) > 2 else (scenes[-1] if scenes else {})).get("visual_prompt_en") or "Warm emotional closing moment in Space 3")
-        mech = _get_product_physical_mechanics_rules(product.product_name)
-        return [
-            {
-                "cut_no": 1,
-                "label": "공간 1 · 3초 훅",
-                "duration": 4,
-                "keyframe_prompt": f"FULL-BLEED vertical Korean 35mm commercial still featuring the EXACT product ({product.product_name}). {mech} Scene 1 hook: {s1}. Crisp sharp focus, NO text, NO watermark.",
-                "video_prompt": f"Dynamic 4-second 35mm commercial opening hook preserving the exact product ({product.product_name}) from the opening frame. {mech} {s1}. Smooth cinema motion, NO text, NO watermark.",
-            },
-            {
-                "cut_no": 2,
-                "label": "공간 2 · 핵심 활용",
-                "duration": 4,
-                "keyframe_prompt": f"FULL-BLEED vertical Korean 35mm commercial still in a DISTINCT second everyday setting featuring the EXACT product ({product.product_name}). {mech} Scene 2: {s2}. Crisp sharp focus, NO text, NO watermark.",
-                "video_prompt": f"Dynamic 4-second 35mm commercial cut in a fresh everyday setting showing the exact product ({product.product_name}) in real use. {mech} {s2}. Smooth cinema motion, NO text, NO watermark.",
-            },
-            {
-                "cut_no": 3,
-                "label": "공간 3 · 만족 클라이맥스",
-                "duration": 6,
-                "keyframe_prompt": f"FULL-BLEED vertical Korean 35mm commercial closing still featuring the EXACT product ({product.product_name}) with warm emotional satisfaction. {mech} Scene 3: {s3}. Crisp sharp focus, NO text, NO watermark.",
-                "video_prompt": f"Warm 6-second 35mm commercial closing shot maintaining the exact product ({product.product_name}) with genuine user satisfaction. {mech} {s3}. Smooth slow push-in, NO text, NO watermark.",
-            },
-        ]
-
-    return None
+    return cleaned if len(cleaned) >= 2 else None
 
 
 def _compose_custom_cut_keyframe(
@@ -1227,20 +1185,29 @@ def generate_drama_shortform_for_product(
             for idx, cut in enumerate(multi_cut_plan[:3]):
                 c_frame_path = cut_frame_files[idx]
                 c_raw_path = cut_raw_files[idx]
-                try:
-                    c_uri, c_url, c_qa = _compose_custom_cut_keyframe(
-                        product=product,
-                        cut_prompt=str(cut["keyframe_prompt"]),
-                        ref_data_uri=ref_data_uri,
-                        or_key=or_key,
-                        aspect_ratio=clean_ratio,
-                        out_path=c_frame_path,
-                    )
-                    if idx == 0 and c_url:
-                        first_frame_url = c_url
-                    qa_summaries.append(f"컷{idx + 1}({cut['label']}: {c_qa})")
-                except Exception:
-                    c_uri = ref_data_uri
+                need_new_kf = idx == 0 or bool(cut.get("new_keyframe", True))
+                if not need_new_kf and clip_paths:
+                    try:
+                        prev_last = extract_last_frame_jpeg(clip_paths[-1], tmp_dir / f"cut_{idx}_prev_last.jpg")
+                        c_uri = f"data:image/jpeg;base64,{base64.b64encode(prev_last.read_bytes()).decode('ascii')}"
+                        qa_summaries.append(f"컷{idx + 1}({cut['label']}: 이전 컷 자연 연속)")
+                    except Exception:
+                        need_new_kf = True
+                if need_new_kf:
+                    try:
+                        c_uri, c_url, c_qa = _compose_custom_cut_keyframe(
+                            product=product,
+                            cut_prompt=str(cut["keyframe_prompt"]),
+                            ref_data_uri=ref_data_uri,
+                            or_key=or_key,
+                            aspect_ratio=clean_ratio,
+                            out_path=c_frame_path,
+                        )
+                        if idx == 0 and c_url:
+                            first_frame_url = c_url
+                        qa_summaries.append(f"컷{idx + 1}({cut['label']}: {c_qa})")
+                    except Exception:
+                        c_uri = ref_data_uri
 
                 try:
                     b_cut, eng_cut, _ = openrouter_generate_video(
