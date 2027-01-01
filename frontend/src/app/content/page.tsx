@@ -1630,7 +1630,7 @@ export default function ContentStudioPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-bold text-indigo-950">
                     <Send className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>4채널 SNS 자동 업로드 (YouTube · Instagram · TikTok · Facebook)</span>
+                    <span>루아픽 전용 4채널 SNS 업로드 (밥상충전소 계정 완전 분리)</span>
                   </div>
                   <button
                     type="button"

@@ -214,10 +214,32 @@ export async function queueRuahPickSnsUpload(params: {
   const targetStatus = params.publishNow ? "approved" : "pending_review";
 
   const meta = await readWorkspaceMeta();
+  // STRICT BRAND ISOLATION GUARD:
+  // Never allow a RuahPick video to accidentally publish into Babsangchungjeonso (@bab.chung) channels!
+  // Only permit publishNow=true when the PC worker explicitly advertises configured dedicated RuahPick tokens
+  // (`meta.brandSnsAccounts.ruahpick[channel] === true`).
+  const ruahpickAccounts: Record<string, boolean> =
+    (meta?.brandSnsAccounts && typeof meta.brandSnsAccounts === "object"
+      ? (meta.brandSnsAccounts.ruahpick as Record<string, boolean> | undefined)
+      : undefined) || {};
+  const missingRuahPickChannels = channels.filter((ch) => !ruahpickAccounts[ch]);
+  if (params.publishNow && missingRuahPickChannels.length > 0) {
+    const labels = missingRuahPickChannels
+      .map((id) => SNS_CHANNELS.find((c) => c.id === id)?.label || id)
+      .join(", ");
+    throw new Error(
+      `[브랜드 오게시 차단] 루아픽 전용 SNS 계정(${labels})이 PC 워커에 아직 분리 연동되지 않아 ` +
+        `밥상충전소 계정으로 잘못 게시되는 것을 자동 차단했습니다. ` +
+        `PC 워커(.env)에 RUAHPICK_* 전용 계정 토큰을 연결한 뒤 다시 발행해 주세요.`
+    );
+  }
+
   const prevQueue = Array.isArray(meta.reviewQueue) ? meta.reviewQueue : [];
   const nextItem = {
     id: reviewId,
     source: "ruahpick_autocommerce",
+    accountScope: "ruahpick",
+    requireDedicatedBrandAccount: true,
     productId: params.productId,
     productName: params.productName,
     productBrand: "루아픽",
