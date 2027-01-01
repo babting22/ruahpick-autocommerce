@@ -307,6 +307,15 @@ def generate_drama_shortform_video(
     if state.get("hero_source_image"):
         extra_imgs.append(str(state["hero_source_image"]))
 
+    # Mark GENERATING immediately so navigating away and returning still reflects active background progress
+    in_prog_state = dict(state)
+    in_prog_sf = dict(in_prog_state.get("top_shortform") or {})
+    in_prog_sf["status"] = "GENERATING"
+    in_prog_sf["failure_reason"] = None
+    in_prog_state["top_shortform"] = in_prog_sf
+    content.builder_state = in_prog_state
+    db.commit()
+
     try:
         sf_result = generate_drama_shortform_for_product(
             product=product,

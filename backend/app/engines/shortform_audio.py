@@ -729,6 +729,16 @@ def master_drama_film(
     else:
         vid_w, vid_h = 720, 1280
 
+    from app.config import get_settings
+
+    is_cloud = get_settings().app_env == "production"
+    # Cloud free-tier containers (e.g. Render 0.1 vCPU / 512MB RAM) time out under `-preset fast -crf 17`.
+    # `-preset ultrafast -crf 19 -threads 2` is ~8x faster and stays well inside 512MB RAM with sharp quality.
+    v_preset = "ultrafast" if is_cloud else "fast"
+    v_crf = "19" if is_cloud else "17"
+    v_threads = ["-threads", "2"] if is_cloud else []
+    enc_timeout = 240
+
     with tempfile.TemporaryDirectory(prefix="acs_master_film_") as tmp:
         tmp_dir = Path(tmp)
         norm_clips: list[Path] = []
@@ -736,36 +746,29 @@ def master_drama_film(
         # 1. Normalize each live-action clip to exact resolution, 24fps, 44.1kHz stereo audio
         for idx, cp in enumerate(clip_paths):
             norm_mp4 = tmp_dir / f"act_{idx + 1}.mp4"
-            # Check if clip already has audio; if not, attach silent stereo audio so concat never fails
-            res = subprocess.run(
-                [
+            probe_cp = subprocess.run([ffmpeg_bin, "-i", str(cp)], capture_output=True, text=True, timeout=15)
+            has_audio = "Audio:" in (probe_cp.stderr or "")
+            vf_norm = (
+                f"scale={vid_w}:{vid_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={vid_w}:{vid_h},fps=24,format=yuv420p,setsar=1"
+            )
+            if has_audio:
+                norm_cmd = [
                     ffmpeg_bin,
                     "-y",
                     "-i",
                     str(cp),
-                    "-f",
-                    "lavfi",
-                    "-t",
-                    "20",
-                    "-i",
-                    "anullsrc=r=44100:cl=stereo",
-                    "-filter_complex",
-                    (
-                        f"[0:v]scale={vid_w}:{vid_h}:force_original_aspect_ratio=increase:flags=lanczos,"
-                        f"crop={vid_w}:{vid_h},fps=24,format=yuv420p,setsar=1[v];"
-                        f"[0:a?]volume=0.25[origa];[1:a]volume=0.0[sila]"
-                    ),
-                    "-map",
-                    "[v]",
-                    "-map",
-                    "0:a?",
-                    "-shortest",
+                    "-vf",
+                    vf_norm,
+                    "-af",
+                    "volume=0.25",
                     "-c:v",
                     "libx264",
                     "-preset",
-                    "fast",
+                    v_preset,
                     "-crf",
-                    "17",
+                    v_crf,
+                    *v_threads,
                     "-c:a",
                     "aac",
                     "-ar",
@@ -773,50 +776,44 @@ def master_drama_film(
                     "-ac",
                     "2",
                     str(norm_mp4),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=90,
-            )
+                ]
+            else:
+                norm_cmd = [
+                    ffmpeg_bin,
+                    "-y",
+                    "-i",
+                    str(cp),
+                    "-f",
+                    "lavfi",
+                    "-t",
+                    "25",
+                    "-i",
+                    "anullsrc=r=44100:cl=stereo",
+                    "-vf",
+                    vf_norm,
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "1:a:0",
+                    "-shortest",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    v_preset,
+                    "-crf",
+                    v_crf,
+                    *v_threads,
+                    "-c:a",
+                    "aac",
+                    "-ar",
+                    "44100",
+                    "-ac",
+                    "2",
+                    str(norm_mp4),
+                ]
+            res = subprocess.run(norm_cmd, capture_output=True, text=True, timeout=enc_timeout)
             if res.returncode != 0 or not norm_mp4.exists():
-                # Retry cleanly without optional audio map when source clip has no audio stream
-                res2 = subprocess.run(
-                    [
-                        ffmpeg_bin,
-                        "-y",
-                        "-i",
-                        str(cp),
-                        "-f",
-                        "lavfi",
-                        "-i",
-                        "anullsrc=r=44100:cl=stereo",
-                        "-vf",
-                        f"scale={vid_w}:{vid_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={vid_w}:{vid_h},fps=24,format=yuv420p,setsar=1",
-                        "-map",
-                        "0:v:0",
-                        "-map",
-                        "1:a:0",
-                        "-shortest",
-                        "-c:v",
-                        "libx264",
-                        "-preset",
-                        "fast",
-                        "-crf",
-                        "17",
-                        "-c:a",
-                        "aac",
-                        "-ar",
-                        "44100",
-                        "-ac",
-                        "2",
-                        str(norm_mp4),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=90,
-                )
-                if res2.returncode != 0 or not norm_mp4.exists():
-                    raise RuntimeError(f"클립 정규화 실패: {res2.stderr[:200]}")
+                raise RuntimeError(f"클립 정규화 실패: {res.stderr[:220]}")
             norm_clips.append(norm_mp4)
 
         # 2. Build Ruah Pick Branded Store Visit / Purchase CTA Outro clip (2.6s)
@@ -855,9 +852,10 @@ def master_drama_film(
                 "-c:v",
                 "libx264",
                 "-preset",
-                "fast",
+                v_preset,
                 "-crf",
-                "17",
+                v_crf,
+                *v_threads,
                 "-c:a",
                 "aac",
                 "-ar",
@@ -869,7 +867,7 @@ def master_drama_film(
             ],
             check=True,
             capture_output=True,
-            timeout=45,
+            timeout=120,
         )
         norm_clips.append(outro_mp4)
 
@@ -922,9 +920,10 @@ def master_drama_film(
                     "-c:v",
                     "libx264",
                     "-preset",
-                    "fast",
+                    v_preset,
                     "-crf",
-                    "17",
+                    v_crf,
+                    *v_threads,
                     "-pix_fmt",
                     "yuv420p",
                     "-c:a",
@@ -936,9 +935,12 @@ def master_drama_film(
                     str(base_concat),
                 ]
             )
-            xf_res = subprocess.run(xf_cmd, capture_output=True, text=True, timeout=120)
-            if xf_res.returncode == 0 and base_concat.exists() and base_concat.stat().st_size > 1000:
-                used_xfade = True
+            try:
+                xf_res = subprocess.run(xf_cmd, capture_output=True, text=True, timeout=enc_timeout)
+                if xf_res.returncode == 0 and base_concat.exists() and base_concat.stat().st_size > 1000:
+                    used_xfade = True
+            except subprocess.TimeoutExpired:
+                used_xfade = False
 
         if not used_xfade:
             concat_list = tmp_dir / "concat.txt"
@@ -1094,9 +1096,10 @@ def master_drama_film(
                     "-c:v",
                     "libx264",
                     "-preset",
-                    "fast",
+                    v_preset,
                     "-crf",
-                    "17",
+                    v_crf,
+                    *v_threads,
                     "-pix_fmt",
                     "yuv420p",
                     "-c:a",
@@ -1109,7 +1112,7 @@ def master_drama_film(
                     str(out_mp4_path),
                 ]
             )
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=150)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=enc_timeout)
         if res.returncode != 0 or not out_mp4_path.exists():
             raise RuntimeError(f"최종 MP4 오디오·자막 마스터링 실패: {res.stderr[:280]}")
 
