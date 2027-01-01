@@ -386,3 +386,71 @@ class TestContentGeneratorPhase2:
         assert "$0" in res.engine
         assert res.duration_seconds == 16
         db.close()
+
+    def test_video_prompt_never_leaks_wall_lamp_into_diary_or_humidifier(self):
+        """다이어리 속지나 2L 가습기 영상 프롬프트에 벽면 센서 무드등·침실 불 끄기 문구가 절대 섞이지 않아야 함."""
+        from app.engines import shortform_generator as sg
+
+        db = _make_memory_session()
+        diary = Product(
+            supplier_name="도매토피아",
+            supplier_product_code="DTOP-1381921",
+            product_name="스토리 6공 도트 다이어리 속지 135매(A6)",
+            category="문구/오피스",
+            supply_price=2400,
+            supply_shipping_fee=2500,
+            hook_option_price=8000,
+            main_option_price=14500,
+            expected_margin_rate=27.9,
+            stock_qty=100,
+        )
+        humidifier = Product(
+            supplier_name="도매매",
+            supplier_product_code="DOME-61565778",
+            product_name="미니 대용량 3구 가습기 USB 거실 침실 무드등 2L",
+            category="계절가전",
+            supply_price=18000,
+            supply_shipping_fee=3000,
+            hook_option_price=33100,
+            main_option_price=63200,
+            expected_margin_rate=24.0,
+            stock_qty=100,
+        )
+        lamp = Product(
+            supplier_name="도매매",
+            supplier_product_code="DOME-64983038",
+            product_name="인체감응 무드등 주황 센서야간등 충전식센서등",
+            category="인테리어조명",
+            supply_price=4800,
+            supply_shipping_fee=2500,
+            hook_option_price=11300,
+            main_option_price=21100,
+            expected_margin_rate=25.0,
+            stock_qty=150,
+        )
+
+        assert sg._is_wall_sensor_lamp(diary.product_name) is False
+        assert sg._is_humidifier_item(diary.product_name) is False
+        assert sg._is_wall_sensor_lamp(humidifier.product_name) is False
+        assert sg._is_humidifier_item(humidifier.product_name) is True
+        assert sg._is_wall_sensor_lamp(lamp.product_name) is True
+
+        sc_diary = {"scenes": [{"act": 1, "time_range": "0~4초", "visual_prompt_en": "Writing neatly in an A6 dot grid notebook at a sunlit cafe desk"}]}
+        p_d1 = sg._build_act_video_prompt(diary, sc_diary, act_num=1)
+        p_d2 = sg._build_act_video_prompt(diary, sc_diary, act_num=2)
+        for p in (p_d1, p_d2):
+            assert "wireless wall light" not in p
+            assert "motion-sensor light" not in p
+            assert "taps it cleanly OFF" not in p
+            assert "white duvet" not in p
+
+        sc_hum = {"scenes": [{"act": 1, "time_range": "0~4초", "visual_prompt_en": "Soft mist rising from a 2L desktop humidifier"}]}
+        p_h1 = sg._build_act_video_prompt(humidifier, sc_hum, act_num=1)
+        p_h2 = sg._build_act_video_prompt(humidifier, sc_hum, act_num=2)
+        assert "tabletop humidifier" in p_h1 and "fine silky cool mist" in p_h1
+        assert "wireless wall light" not in p_h1 and "motion-sensor light" not in p_h2
+
+        sc_lamp = {"scenes": [{"act": 1, "time_range": "0~4초", "visual_prompt_en": "Warm sensor night light on wall"}]}
+        p_l1 = sg._build_act_video_prompt(lamp, sc_lamp, act_num=1)
+        assert "wireless wall light" in p_l1 and "360-degree warm golden halo" in p_l1
+        db.close()

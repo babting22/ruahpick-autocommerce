@@ -101,6 +101,17 @@ def _safe_slug(code: str) -> str:
     return re.sub(r"[^0-9A-Za-z_-]+", "_", (code or "item").strip())[:48] or "item"
 
 
+def _is_humidifier_item(product_name: str | None) -> bool:
+    return "가습기" in (product_name or "").lower()
+
+
+def _is_wall_sensor_lamp(product_name: str | None) -> bool:
+    low = (product_name or "").lower()
+    if "가습기" in low:
+        return False
+    return any(k in low for k in ("무드등", "센서등", "센서야간등", "센서무드등", "인체감응", "야간등", "수유등", "취침등", "벽등"))
+
+
 def _resolve_ffmpeg_binary() -> str | None:
     return resolve_ffmpeg_binary()
 
@@ -473,8 +484,8 @@ def generate_drama_scenario(
             "단순히 분위기만 예쁜 영상이 아니라, 보는 사람이 '저거 우리 집에도 꼭 있어야겠다!' 하고 바로 사고 싶어지는 **18초(1막 8초 + 2막 8초 + 루아픽 엔딩 2.6초) 무자막·무대사 순수 시네마 시나리오**를 설계하세요.",
             "[구매 전환 필수 연출 3원칙 — 절대 위반 금지]",
             "1. 실제 판매 상품(첨부 사진의 실물 외형·빛·질감)이 1막과 2막 내내 화면 핵심 위치에 분명히 보이고 작동해야 합니다. (차 마시기·잡담 등 상품이 화면에서 사라지는 엉뚱한 행동 절대 금지!)",
-            "2. 상품이 가장 잘 팔리는 실제 구매 트리거 공간과 상황을 선택하세요. (예: 센서무드등/야간등 → 부부가 잠들기 전 침실/침대 옆 벽면에서 눈부신 천장등 대신 따뜻한 주황빛으로 서로 잠을 깨우지 않고 은은하게 밝혀주는 장면)",
-            "3. 자막·대사 없이도 화면만 보고 '불편함(어둠/번거로움) → 상품 작동(해결) → 따뜻한 만족감(갖고 싶음)'이 3초 만에 이해되도록 시각적 행동과 상품 클로즈업을 중심으로 쓰세요.",
+            "2. 상품의 실제 카테고리와 용도에 가장 잘 어울리는 구매 트리거 공간·상황을 선택하세요. (예: 다이어리/문구 → 감성 카페·책상에서 직접 손으로 필기하고 속지를 넘기는 장면 / 가습기 → 건조한 거실·침실 테이블 위에서 3구 미세 미스트가 촉촉하게 퍼지는 장면 / 넥워머 → 찬바람 부는 야외 산책·라이딩 착용 장면 / 센서무드등 → 밤 거실·침실 벽면 은은한 조명 장면. 상품과 무관한 조명·침실 등을 절대 억지로 넣지 마세요!)",
+            "3. 자막·대사 없이도 화면만 보고 '일상 속 필요 → 실제 상품 사용(해결) → 만족감(갖고 싶음)'이 3초 만에 이해되도록 시각적 행동과 상품 클로즈업을 중심으로 쓰세요.",
             f"- 상품명: {product.product_name}",
             f"- 카테고리: {product.category}",
             f"- 판매가: 단품 {product.hook_option_price:,}원 (무료배송) / 1+1 {product.main_option_price:,}원",
@@ -494,7 +505,7 @@ def generate_drama_scenario(
             '    {"scene_no": 1, "act": 1, "time_range": "0~4초", "speaker": "주인공", "dialogue": "짧은 연출 메모", "korean_subtitle": "장면1 요약", "narration": "공간1 도입", "visual_prompt_en": "English 35mm K-drama cinematography for Act 1 opening with solo protagonist and 1 single product unit (NO text)"},',
             '    {"scene_no": 2, "act": 1, "time_range": "4~8초", "speaker": "주인공", "dialogue": "짧은 연출 메모", "korean_subtitle": "장면2 요약", "narration": "공간1 상품 사용 및 이동", "visual_prompt_en": "English Act 1 beat 2: solo protagonist naturally operating the single product unit and transitioning calmly"},',
             '    {"scene_no": 3, "act": 2, "time_range": "8~12초", "speaker": "주인공", "dialogue": "짧은 연출 메모", "korean_subtitle": "장면3 요약", "narration": "공간2 상품 자연 작동", "visual_prompt_en": "English Act 2 beat 1: EXACT SAME solo protagonist alone (NO second person unless requested) in space 2 turning on/using 1 single matching product unit"},',
-            '    {"scene_no": 4, "act": 2, "time_range": "12~16초", "speaker": "주인공", "dialogue": "짧은 연출 메모", "korean_subtitle": "장면4 요약", "narration": "만족스러운 클로즈업 엔딩", "visual_prompt_en": "English Act 2 closing solo shot resting peacefully beside the glowing/working single product unit, warm cinema bokeh"}',
+            '    {"scene_no": 4, "act": 2, "time_range": "12~16초", "speaker": "주인공", "dialogue": "짧은 연출 메모", "korean_subtitle": "장면4 요약", "narration": "만족스러운 클로즈업 엔딩", "visual_prompt_en": "English Act 2 closing solo shot showing genuine satisfaction with the exact product in real use, warm cinema bokeh"}',
             "  ]",
             "}",
         ]
@@ -600,23 +611,47 @@ def _compose_product_anchored_drama_first_frame(
         if len(scenes) >= 2
         else str(scenario.get("scenario_summary") or "")
     )
-    is_lighting_item = any(k in (product.product_name or "").lower() for k in ("무드등", "센서등", "야간등", "수유등", "취침등", "조명", "스탠드"))
-    lighting_dir = (
-        "AUTHENTIC LATE-NIGHT APARTMENT LIGHTING (11 PM): outside the window and sheer curtains must be a deep dark midnight-navy night sky "
-        "with subtle distant city lights (ZERO daylight through windows/curtains); the single compact warm-amber (~3000K) product emits a rich, "
-        "even 360-degree warm golden-amber halo radiating symmetrically all around it on the wall (NEVER dark/black on one side of the lamp); "
-        "keep the solo Korean woman clearly visible, sharp, and naturally well-illuminated at balanced cinema exposure (NOT a dark silhouette), "
-        if is_lighting_item
-        else "authentic Korean interior lighting, "
-    )
+    is_wall_lamp = _is_wall_sensor_lamp(product.product_name)
+    is_humidifier = _is_humidifier_item(product.product_name)
+    if is_wall_lamp:
+        lighting_dir = (
+            "AUTHENTIC LATE-NIGHT APARTMENT LIGHTING (11 PM): outside the window and sheer curtains must be a deep dark midnight-navy night sky "
+            "with subtle distant city lights (ZERO daylight through windows/curtains); the single compact warm-amber (~3000K) product emits a rich, "
+            "even 360-degree warm golden-amber halo radiating symmetrically all around it on the wall (NEVER dark/black on one side of the lamp); "
+            "keep the solo Korean woman clearly visible, sharp, and naturally well-illuminated at balanced cinema exposure (NOT a dark silhouette), "
+            "NO daytime brightness, "
+        )
+        fidelity_rule = (
+            "STRICT FIDELITY RULE: Show ONLY ONE (1) single compact round wall-mounted product unit in the room (NEVER two units side-by-side!), "
+            "NEVER add a lampshade, table stand, power cord, or extra housing that does not exist in the reference photo. "
+        )
+    elif is_humidifier:
+        lighting_dir = (
+            "COZY EVENING KOREAN LIVING ROOM OR BEDROOM LIGHTING: soft warm interior lighting with dark evening window outside, "
+            "gentle fine cool mist visibly rising from the tabletop humidifier nozzles and subtle soft ambient mood glow from the unit itself, "
+            "keep the solo Korean adult and the tabletop humidifier razor-sharp and clearly illuminated, "
+        )
+        fidelity_rule = (
+            "STRICT FIDELITY RULE: Place ONLY ONE (1) exact tabletop humidifier matching the reference photo's exact cylinder/body shape, size, and mist nozzles "
+            "cleanly on a wooden side table or nightstand — NEVER mount it on a wall and NEVER replace it with a round wall lamp! "
+        )
+    else:
+        lighting_dir = (
+            "AUTHENTIC NATURAL KOREAN LIFESTYLE CINEMA LIGHTING matching the product's real-world use case "
+            "(bright clean natural light for stationery/diary/desk/laundry/outdoor items, crisp sharp focus on both the product and person), "
+        )
+        fidelity_rule = (
+            "STRICT FIDELITY RULE: Feature the EXACT product from the reference photo with faithful shape, color, paper/fabric/material texture, and realistic scale "
+            "actively being used by a Korean adult in its natural everyday environment — NEVER add unrelated lamps, wall lights, or bedroom props! "
+        )
+
     frame_prompt = (
         f"FULL-BLEED edge-to-edge vertical {aspect_ratio} Korean cinema / K-drama film still (NO black bars, NO white bars, NO letterbox margins) "
-        f"featuring ONLY ONE SINGLE unit of the EXACT product geometry from the reference image ({product.product_name}) — preserving its exact real shape, "
-        f"size, color, material, and glow. STRICT FIDELITY RULE: Show ONLY ONE (1) single product unit in the room (NEVER two units side-by-side!), "
-        f"NEVER add a lampshade, table stand, power cord, or extra housing that does not exist in the reference photo; mount or place the single compact product cleanly on the wall/surface. "
+        f"featuring the EXACT product from the reference image ({product.product_name}). "
+        f"{fidelity_rule}"
         f"Scene direction: {act1_hint}. "
-        f"Shot on 35mm cinema lens, shallow depth of field, {lighting_dir}realistic solo Korean woman (NO man unless explicitly requested), "
-        f"NO daytime brightness, NO white studio backdrop, NO black borders, NO text, NO watermark, NO collage."
+        f"Shot on 35mm cinema lens, shallow depth of field, {lighting_dir}"
+        f"NO white studio backdrop, NO black borders, NO text, NO watermark, NO collage."
     )
     try:
         img_bytes, _, used_model = openrouter_generate_image(
@@ -659,26 +694,67 @@ def _build_act_video_prompt(product: Product, scenario: dict[str, Any], act_num:
         act_scenes = scenes[:2] if act_num == 1 else scenes[2:4]
     beats = " ".join(f"[{s.get('time_range', '')}] {s.get('visual_prompt_en', '')}" for s in act_scenes)
 
+    # 1. Wall / Sensor Mood Light specific physics & night atmosphere
+    if _is_wall_sensor_lamp(product.product_name):
+        if act_num == 1:
+            return (
+                f"Act 1 (8 seconds) of a Korean lifestyle cinema film shot on 35mm lens, full-bleed vertical frame, "
+                f"strictly ONLY ONE solo Korean woman in frame (NEVER a second person). "
+                f"NIGHTTIME & NATURAL EXPOSURE: Keep the window and sheer curtains in the background dark midnight-navy night with subtle city bokeh "
+                f"(ZERO daylight), keep the solo woman clearly visible and sharp in balanced cinema exposure (NOT a dark silhouette), "
+                f"and keep the single round warm-amber wireless wall light ({product.product_name}) radiating an even 360-degree warm golden halo all around it. "
+                f"REAL PRODUCT PHYSICS: Steady warm honey-amber (~3000K) glow — NEVER change color to white and NEVER dim with hand waves. "
+                f"She taps it cleanly OFF once (light turns completely off cleanly), then turns away and walks smoothly through the doorway "
+                f"toward her bedroom while the camera gently pans/follows her exiting the living room. "
+                f"{beats} Authentic Korean home interior, NO text, NO watermark."
+            )
+        return (
+            f"Act 2 (8 seconds) inside the dim cozy Korean BEDROOM with a neatly made bed prominently visible in frame and dark night sky outside the window, "
+            f"strictly ONLY THE SAME ONE solo Korean woman ALONE (ZERO second person, ZERO friend, ZERO man!). "
+            f"She walks alone into the bedroom toward the bed; as she steps near the bed, the SINGLE compact round warm-amber motion-sensor light "
+            f"({product.product_name}) mounted alone on the wall right beside the bed glows steadily in soft warm honey-amber (~3000K, matching Act 1 — "
+            f"NO red color cast, NO color change to white, NO hand waving!). She gently lies down onto the pillow and pulls the white duvet up with a peaceful "
+            f"contented smile under soft, restful, gently dimmed bedside night light (NOT overly bright on the duvet or face). {beats} "
+            f"Smooth gentle cinema tracking shot, 35mm depth of field, NO text, NO watermark."
+        )
+
+    # 2. Tabletop / Bedside Humidifier (with optional mood-light glow)
+    if _is_humidifier_item(product.product_name):
+        if act_num == 1:
+            return (
+                f"One continuous, razor-sharp 35mm Korean lifestyle cinema shot (8 seconds), full-bleed vertical frame, "
+                f"featuring the EXACT tabletop humidifier ({product.product_name}) from the opening frame resting on a wooden table. "
+                f"Maintain the exact crisp sharpness, natural balanced evening lighting, and exact humidifier geometry "
+                f"(NEVER turn it into a wall-mounted light or circular puck). "
+                f"The Korean adult gently taps the power button on the humidifier; fine silky cool mist rises smoothly from the top nozzles "
+                f"while a soft cozy ambient light glows gently from the unit, instantly refreshing the dry room air. "
+                f"{beats} Smooth subtle camera motion, NO text, NO watermark."
+            )
+        return (
+            f"One continuous, razor-sharp 35mm Korean lifestyle cinema continuation shot (8 seconds), full-bleed vertical frame, "
+            f"maintaining the exact same person, crisp sharpness, and exact tabletop humidifier ({product.product_name}) steadily releasing "
+            f"fine visible cool mist on the bedside/living-room table with soft comforting ambient glow. "
+            f"The person breathes deeply with visible comfort and relaxes peacefully beside the working humidifier as gentle mist drifts in the warm light. "
+            f"{beats} Smooth subtle cinema push-in, NO text, NO watermark."
+        )
+
+    # 3. General Product Cinema Prompt (stationery/diary, apparel, kitchen, laundry, living goods, etc.)
+    #    100% faithful to the product's REAL category and Agent 1+2's scene beats — ZERO unrelated wall lamps or bedrooms!
     if act_num == 1:
         return (
-            f"Act 1 (8 seconds) of a Korean lifestyle cinema film shot on 35mm lens, full-bleed vertical frame, "
-            f"strictly ONLY ONE solo Korean woman in frame (NEVER a second person). "
-            f"NIGHTTIME & NATURAL EXPOSURE: Keep the window and sheer curtains in the background dark midnight-navy night with subtle city bokeh "
-            f"(ZERO daylight), keep the solo woman clearly visible and sharp in balanced cinema exposure (NOT a dark silhouette), "
-            f"and keep the single round warm-amber wireless wall light ({product.product_name}) radiating an even 360-degree warm golden halo all around it. "
-            f"REAL PRODUCT PHYSICS: Steady warm honey-amber (~3000K) glow — NEVER change color to white and NEVER dim with hand waves. "
-            f"She taps it cleanly OFF once (light turns completely off cleanly), then turns away and walks smoothly through the doorway "
-            f"toward her bedroom while the camera gently pans/follows her exiting the living room. "
-            f"{beats} Authentic Korean home interior, NO text, NO watermark."
+            f"One continuous, unbroken, razor-sharp 35mm Korean lifestyle cinema shot (8 seconds), full-bleed vertical frame. "
+            f"Maintain the exact subject, crisp sharp focus, natural balanced lighting, and EXACT real product geometry ({product.product_name}) "
+            f"from the opening frame. Show the Korean adult naturally holding, interacting with, and using the real product in its authentic everyday setting "
+            f"(NEVER add unrelated lamps, wall lights, or off-topic props). "
+            f"{beats} Smooth subtle natural camera movement, authentic Korean aesthetics, NO text, NO watermark."
         )
     return (
-        f"Act 2 (8 seconds) inside the dim cozy Korean BEDROOM with a neatly made bed prominently visible in frame and dark night sky outside the window, "
-        f"strictly ONLY THE SAME ONE solo Korean woman ALONE (ZERO second person, ZERO friend, ZERO man!). "
-        f"She walks alone into the bedroom toward the bed; as she steps near the bed, the SINGLE compact round warm-amber motion-sensor light "
-        f"({product.product_name}) mounted alone on the wall right beside the bed glows steadily in soft warm honey-amber (~3000K, matching Act 1 — "
-        f"NO red color cast, NO color change to white, NO hand waving!). She gently lies down onto the pillow and pulls the white duvet up with a peaceful "
-        f"contented smile under soft, restful, gently dimmed bedside night light (NOT overly bright on the duvet or face). {beats} "
-        f"Smooth gentle cinema tracking shot, 35mm depth of field, NO text, NO watermark."
+        f"One continuous, unbroken, razor-sharp 35mm Korean lifestyle cinema continuation shot (8 seconds), full-bleed vertical frame. "
+        f"Maintain seamless visual continuity with the exact same person, outfit, crisp sharpness, natural lighting, and EXACT product ({product.product_name}). "
+        f"Show a satisfying close-up and real-use moment highlighting the product's practical quality, texture, and everyday convenience, "
+        f"ending with a warm genuine smile of satisfaction while the product remains clearly visible in frame "
+        f"(NEVER add unrelated wall lamps, night lights, or off-topic rooms). "
+        f"{beats} Smooth subtle cinema push-in, shallow 35mm depth of field, NO text, NO watermark."
     )
 
 
@@ -899,25 +975,26 @@ def generate_drama_shortform_for_product(
         if use_two_acts and or_key:
             try:
                 act2_prompt = _build_act_video_prompt(product, scenario, act_num=2)
-                is_space_change = any(
+                is_wall_lamp_act2 = _is_wall_sensor_lamp(product.product_name)
+                is_space_change = is_wall_lamp_act2 and any(
                     k in (str(custom_scenario or "") + " " + str(scenario.get("scenario_summary") or ""))
                     for k in ("침대", "침실", "거실", "공간", "방으로", "이동", "bedroom", "1+1")
                 )
                 act2_anchor_uri: str | None = None
                 if is_space_change and first_frame_path.exists():
-                    # Compose Act 2 second-space keyframe preserving the EXACT same solo protagonist & SINGLE product unit
+                    # Compose Act 2 second-space bedroom keyframe ONLY for wall-mounted sensor mood lights
                     act2_frame_path = GENERATED_DIR / f"{slug}_drama_act2_frame.jpg"
                     act2_scenes = [s for s in scenes if int(s.get("act") or (1 if s.get("scene_no", 1) <= 2 else 2)) == 2]
                     act2_hint = " ".join(str(s.get("visual_prompt_en") or "") for s in act2_scenes)
                     act2_img_prompt = (
                         f"FULL-BLEED edge-to-edge vertical {clean_ratio} Korean cinema film still (NO black/white bars). "
-                        f"NEW CAMERA ANGLE INSIDE A COZY DIM KOREAN BEDROOM: A wide/medium bedroom shot clearly showing a cozy queen bed with white linen bedding "
-                        f"and wooden headboard wall occupying the lower-center of the frame. "
-                        f"Keep the EXACT same solo Korean woman (same face, hair, beige loungewear) from the reference image, walking ALONE into the bedroom toward the bed. "
+                        f"NEW CAMERA ANGLE INSIDE A COZY NIGHTTIME KOREAN BEDROOM: A razor-sharp medium bedroom shot clearly showing a cozy ivory-white linen bed "
+                        f"and dark midnight-navy night city window on the right (ZERO daylight). "
+                        f"Keep the EXACT same solo Korean woman (same face, hair, beige loungewear) from the reference image standing beside her bed ready to lie down. "
                         f"STRICT RULES: (1) STRICTLY ONLY ONE WOMAN ALONE IN THE ROOM — NEVER two women, NEVER a man, NEVER a friend! "
-                        f"(2) Show ONLY ONE SINGLE compact round wireless wall-mounted sensor light ({product.product_name}) mounted alone on the bedroom wall right beside the bed headboard "
-                        f"(currently unlit/softly beginning to glow warm amber as she approaches — NEVER two lights, NEVER a lampshade, NEVER a table stand!). "
-                        f"Scene detail: {act2_hint}. 35mm cinema lens, calm pre-sleep Korean bedroom lighting, NO text, NO watermark."
+                        f"(2) Show ONLY ONE SINGLE compact round wireless wall-mounted sensor light ({product.product_name}) mounted alone on the bedroom wall beside the headboard "
+                        f"emitting an even 360-degree warm honey-amber (~3000K) halo (NEVER two lights, NEVER a lampshade, NEVER a table stand!). "
+                        f"Scene detail: {act2_hint}. 35mm cinema lens, sharp balanced cozy night exposure, NO text, NO watermark."
                     )
                     try:
                         act1_ref_uri = (
