@@ -331,3 +331,58 @@ class TestContentGeneratorPhase2:
         assert called_payloads[1]["model"] == "x-ai/grok-imagine-video-1.5-lite"
         assert called_payloads[1]["generate_audio"] is False
         assert meta["resolution"] == "720p"
+
+    def test_raw_clips_vault_persists_and_free_remaster_uses_zero_ai_calls(self, monkeypatch, tmp_path):
+        """후반 마스터링이 실패해도 결제된 원본 클립이 RAW_CLIPS_DIR에 안전 보관되고, 무료 재합성은 AI 호출 0회로 복구되어야 함."""
+        from app.engines import shortform_generator as sg
+
+        monkeypatch.setattr(sg, "GENERATED_DIR", tmp_path)
+        raw_dir = tmp_path / "raw_clips"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(sg, "RAW_CLIPS_DIR", raw_dir)
+
+        db = _make_memory_session()
+        prod = _create_sample_product(db)
+        prod.supplier_product_code = "VAULT-TEST-01"
+
+        # Simulate archived paid raw clips on disk
+        act1 = raw_dir / "VAULT-TEST-01_act1_raw.mp4"
+        act2 = raw_dir / "VAULT-TEST-01_act2_raw.mp4"
+        act1.write_bytes(b"RAW_ACT1_MP4" * 800)
+        act2.write_bytes(b"RAW_ACT2_MP4" * 800)
+
+        paths, urls = sg.get_saved_raw_clips(prod, ts=12345)
+        assert len(paths) == 2
+        assert urls == [
+            "/generated/raw_clips/VAULT-TEST-01_act1_raw.mp4?v=12345",
+            "/generated/raw_clips/VAULT-TEST-01_act2_raw.mp4?v=12345",
+        ]
+
+        # Ensure remaster NEVER touches OpenRouter video/image APIs
+        def _forbid_ai(*args, **kwargs):
+            raise AssertionError("무료 재합성 중 외부 AI API를 호출하면 안 됩니다!")
+
+        monkeypatch.setattr(sg, "openrouter_generate_video", _forbid_ai)
+        monkeypatch.setattr(sg, "openrouter_generate_image", _forbid_ai)
+
+        def _fake_master(clip_paths, out_mp4_path, **kwargs):
+            assert len(clip_paths) == 2
+            out_mp4_path.write_bytes(b"MASTERED_MP4" * 800)
+            return out_mp4_path, 16.2
+
+        def _fake_gif(mastered_mp4_path, gif_path, target_width=420):
+            gif_path.write_bytes(b"GIF89a" + b"0" * 2000)
+            return 420, 746
+
+        monkeypatch.setattr(sg, "master_drama_film", _fake_master)
+        monkeypatch.setattr(sg, "_extract_mastered_video_to_smartstore_gif", _fake_gif)
+
+        res = sg.remaster_drama_shortform_from_saved_clips(
+            product=prod,
+            existing_state={"top_shortform": {"drama_title": "테스트 드라마"}},
+        )
+        assert res.has_saved_raw_clips is True
+        assert len(res.raw_clip_urls) == 2
+        assert "$0" in res.engine
+        assert res.duration_seconds == 16
+        db.close()

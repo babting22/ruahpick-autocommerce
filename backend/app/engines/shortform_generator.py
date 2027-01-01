@@ -49,6 +49,8 @@ from app.engines.shortform_audio import (
 
 GENERATED_DIR = WORKSPACE_ROOT / "frontend" / "public" / "generated"
 GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+RAW_CLIPS_DIR = GENERATED_DIR / "raw_clips"
+RAW_CLIPS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class ShortformGenerationError(RuntimeError):
@@ -85,6 +87,8 @@ class DramaShortformResult:
     video_url: str = ""
     video_local_path: str = ""
     first_frame_url: str = ""
+    raw_clip_urls: list[str] = field(default_factory=list)
+    has_saved_raw_clips: bool = False
     width: int = 480
     height: int = 854
     duration_seconds: int = 18
@@ -856,13 +860,15 @@ def generate_drama_shortform_for_product(
     provider_errors: list[str] = []
     used_engine = ""
 
+    RAW_CLIPS_DIR.mkdir(parents=True, exist_ok=True)
+    act1_raw = RAW_CLIPS_DIR / f"{slug}_act1_raw.mp4"
+    act2_raw = RAW_CLIPS_DIR / f"{slug}_act2_raw.mp4"
+
     with tempfile.TemporaryDirectory(prefix="acs_acts_") as tmp_acts:
         tmp_dir = Path(tmp_acts)
-        act1_raw = tmp_dir / "act1_raw.mp4"
-        act2_raw = tmp_dir / "act2_raw.mp4"
         clip_paths: list[Path] = []
 
-        # Shoot Act 1 (8s live-action cinema)
+        # Shoot Act 1 (8s live-action cinema) -> persist immediately to RAW_CLIPS_DIR so paid footage is never lost!
         act1_prompt = _build_act_video_prompt(product, scenario, act_num=1)
         if or_key:
             try:
@@ -874,6 +880,12 @@ def generate_drama_shortform_for_product(
                     duration=8,
                 )
                 act1_raw.write_bytes(b1)
+                # Clear stale older Act 2 clip only after fresh Act 1 succeeded
+                if act2_raw.exists():
+                    try:
+                        act2_raw.unlink()
+                    except Exception:
+                        pass
                 clip_paths.append(act1_raw)
             except Exception as e:
                 provider_errors.append(f"Act1 OpenRouter: {str(e)[:200]}")
@@ -999,23 +1011,29 @@ def generate_drama_shortform_for_product(
         )
 
         # Master final MP4: pure unobstructed 2-Act live-action cinema + warm piano BGM + minimal Ruah Pick Store CTA outro
-        _, final_duration = master_drama_film(
-            clip_paths=clip_paths,
-            out_mp4_path=mp4_path,
-            dialogue_lines=dialogue_lines if include_dialogue else [],
-            subtitle_cues=subtitle_cues if include_subtitles else [],
-            drama_title=drama_title,
-            product_name=product.product_name,
-            hook_price=int(product.hook_option_price or 0),
-            main_price=int(product.main_option_price or 0),
-            store_cta_text=store_cta_text,
-            bgm_mood=chosen_bgm,
-            product_image_bytes=outro_thumb_bytes,
-            aspect_ratio=clean_ratio,
-            outro_seconds=2.6,
-            enable_dialogue_tts=include_dialogue,
-            enable_subtitles=include_subtitles,
-        )
+        try:
+            _, final_duration = master_drama_film(
+                clip_paths=clip_paths,
+                out_mp4_path=mp4_path,
+                dialogue_lines=dialogue_lines if include_dialogue else [],
+                subtitle_cues=subtitle_cues if include_subtitles else [],
+                drama_title=drama_title,
+                product_name=product.product_name,
+                hook_price=int(product.hook_option_price or 0),
+                main_price=int(product.main_option_price or 0),
+                store_cta_text=store_cta_text,
+                bgm_mood=chosen_bgm,
+                product_image_bytes=outro_thumb_bytes,
+                aspect_ratio=clean_ratio,
+                outro_seconds=2.6,
+                enable_dialogue_tts=include_dialogue,
+                enable_subtitles=include_subtitles,
+            )
+        except Exception as master_exc:
+            raise ShortformGenerationError(
+                f"후반 편집 단계에서 일시 오류가 발생했지만 결제된 실사 원본 클립({len(clip_paths)}막)은 안전하게 보관되었습니다. "
+                f"[보관 원본 무료 재합성 ($0)] 버튼으로 추가 토큰 없이 복구하세요. (상세: {str(master_exc)[:160]})"
+            ) from master_exc
 
     audio_tag = "대사+자막+BGM" if (include_dialogue or include_subtitles) else "순수 시네마+BGM+루아픽 엔딩"
     agent_logs.append(
@@ -1030,13 +1048,20 @@ def generate_drama_shortform_for_product(
     )
 
     # Extract SmartStore top-of-detail-page animated GIF directly from the mastered film
-    out_w, out_h = _extract_mastered_video_to_smartstore_gif(
-        mastered_mp4_path=mp4_path,
-        gif_path=gif_path,
-        target_width=420 if clean_ratio == "9:16" else 560,
-    )
+    try:
+        out_w, out_h = _extract_mastered_video_to_smartstore_gif(
+            mastered_mp4_path=mp4_path,
+            gif_path=gif_path,
+            target_width=420 if clean_ratio == "9:16" else 560,
+        )
+    except Exception as gif_exc:
+        raise ShortformGenerationError(
+            f"상단 GIF 변환 단계에서 오류가 발생했지만 결제된 실사 원본 클립({len(clip_paths)}막)은 안전 보관되었습니다. "
+            f"[보관 원본 무료 재합성 ($0)] 버튼으로 복구하세요. (상세: {str(gif_exc)[:160]})"
+        ) from gif_exc
 
     ts = int(time.time())
+    _, saved_raw_urls = get_saved_raw_clips(product, ts=ts)
     return DramaShortformResult(
         drama_title=drama_title,
         curiosity_line=str(scenario.get("curiosity_line") or ""),
@@ -1054,6 +1079,132 @@ def generate_drama_shortform_for_product(
         video_url=f"/generated/{mp4_path.name}?v={ts}",
         video_local_path=str(mp4_path),
         first_frame_url=first_frame_url,
+        raw_clip_urls=saved_raw_urls,
+        has_saved_raw_clips=bool(saved_raw_urls),
+        width=out_w,
+        height=out_h,
+        duration_seconds=int(round(final_duration)),
+    )
+
+
+def get_saved_raw_clips(product: Product, ts: int | None = None) -> tuple[list[Path], list[str]]:
+    """Return persistently archived paid Act 1 / Act 2 raw MP4 clips for zero-cost recovery."""
+    slug = _safe_slug(product.supplier_product_code or product.id)
+    v = ts if ts is not None else int(time.time())
+    paths: list[Path] = []
+    urls: list[str] = []
+    for act_no in (1, 2):
+        p = RAW_CLIPS_DIR / f"{slug}_act{act_no}_raw.mp4"
+        if p.exists() and p.stat().st_size > 5000:
+            paths.append(p)
+            urls.append(f"/generated/raw_clips/{p.name}?v={v}")
+    return paths, urls
+
+
+def remaster_drama_shortform_from_saved_clips(
+    product: Product,
+    existing_state: dict[str, Any] | None = None,
+    custom_title: str | None = None,
+    custom_cta_text: str | None = None,
+    bgm_mood: str = "warm_drama",
+    aspect_ratio: str = "9:16",
+    extra_reference_images: list[str] | None = None,
+) -> DramaShortformResult:
+    """Zero-token ($0) recovery: remaster final MP4 + SmartStore GIF from archived paid raw clips."""
+    clip_paths, _ = get_saved_raw_clips(product)
+    if not clip_paths:
+        raise ShortformGenerationError(
+            "보관된 결제 원본 클립(raw_clips)이 없습니다. 먼저 [4인 에이전트 실사 드라마 생성]으로 실사 영상을 생성해 주세요."
+        )
+
+    slug = _safe_slug(product.supplier_product_code or product.id)
+    mp4_path = GENERATED_DIR / f"{slug}_drama_shortform.mp4"
+    gif_path = GENERATED_DIR / f"{slug}_drama_shortform.gif"
+    first_frame_path = GENERATED_DIR / f"{slug}_drama_first_frame.jpg"
+    clean_ratio = aspect_ratio if aspect_ratio in ("9:16", "16:9", "1:1") else "9:16"
+
+    prev_sf = (
+        dict(existing_state.get("top_shortform") or {})
+        if isinstance(existing_state, dict)
+        else {}
+    )
+    drama_title = (
+        (custom_title or "").strip()
+        or str(prev_sf.get("drama_title") or "").strip()
+        or f"{product.product_name[:22]} 실사용 드라마"
+    )
+    store_cta_text = (
+        (custom_cta_text or "").strip()
+        or str(prev_sf.get("store_cta_text") or "").strip()
+        or "루아픽 스토어에서 지금 확인하기 →"
+    )
+    chosen_bgm = (bgm_mood or str(prev_sf.get("bgm_mood") or "warm_drama")).strip() or "warm_drama"
+
+    outro_thumb_bytes: bytes | None = None
+    if first_frame_path.exists() and first_frame_path.stat().st_size > 1000:
+        outro_thumb_bytes = first_frame_path.read_bytes()
+    else:
+        loaded = _load_product_reference_image(product, extra_urls=extra_reference_images)
+        if loaded:
+            outro_thumb_bytes = loaded[0]
+
+    _, final_duration = master_drama_film(
+        clip_paths=clip_paths,
+        out_mp4_path=mp4_path,
+        dialogue_lines=[],
+        subtitle_cues=[],
+        drama_title=drama_title,
+        product_name=product.product_name,
+        hook_price=int(product.hook_option_price or 0),
+        main_price=int(product.main_option_price or 0),
+        store_cta_text=store_cta_text,
+        bgm_mood=chosen_bgm,
+        product_image_bytes=outro_thumb_bytes,
+        aspect_ratio=clean_ratio,
+        outro_seconds=2.6,
+        enable_dialogue_tts=False,
+        enable_subtitles=False,
+    )
+
+    out_w, out_h = _extract_mastered_video_to_smartstore_gif(
+        mastered_mp4_path=mp4_path,
+        gif_path=gif_path,
+        target_width=420 if clean_ratio == "9:16" else 560,
+    )
+
+    ts = int(time.time())
+    _, saved_raw_urls = get_saved_raw_clips(product, ts=ts)
+    first_frame_url = (
+        f"/generated/{first_frame_path.name}?v={ts}" if first_frame_path.exists() else ""
+    )
+    agent_logs = list(prev_sf.get("agent_logs") or [])
+    agent_logs.append(
+        {
+            "agent": "안전장치 · 원본 클립 무료 재합성 ($0)",
+            "status": "COMPLETED",
+            "note": f"보관된 결제 원본 {len(clip_paths)}막으로 추가 AI 토큰 소모 없이 MP4+GIF 재합성 완료 (총 {final_duration}초)",
+        }
+    )
+
+    return DramaShortformResult(
+        drama_title=drama_title,
+        curiosity_line=str(prev_sf.get("curiosity_line") or ""),
+        scenario_summary=str(prev_sf.get("scenario_summary") or ""),
+        store_cta_text=store_cta_text,
+        bgm_mood=chosen_bgm,
+        hook_0_3s=str(prev_sf.get("hook_0_3s") or ""),
+        body_3_12s=str(prev_sf.get("body_3_12s") or ""),
+        cta_12_15s=str(prev_sf.get("cta_12_15s") or ""),
+        scenes=list(prev_sf.get("scenes") or []),
+        agent_logs=agent_logs,
+        engine=f"보관 원본 무료 재합성 ({len(clip_paths)}막+BGM · $0)",
+        gif_url=f"/generated/{gif_path.name}?v={ts}",
+        gif_local_path=str(gif_path),
+        video_url=f"/generated/{mp4_path.name}?v={ts}",
+        video_local_path=str(mp4_path),
+        first_frame_url=first_frame_url,
+        raw_clip_urls=saved_raw_urls,
+        has_saved_raw_clips=bool(saved_raw_urls),
         width=out_w,
         height=out_h,
         duration_seconds=int(round(final_duration)),

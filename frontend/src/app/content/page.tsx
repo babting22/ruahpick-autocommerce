@@ -16,11 +16,15 @@ import {
   LayoutTemplate,
   Maximize2,
   Minimize2,
+  Play,
+  RefreshCw,
   Save,
   Scissors,
   Send,
+  ShieldCheck,
   Sparkles,
   Wand2,
+  X,
 } from "lucide-react";
 import {
   api,
@@ -29,6 +33,7 @@ import {
   getLiveApiBase,
   ProductContentData,
   ProductItem,
+  ShortformReviewItem,
 } from "@/lib/api";
 import { downloadDetailPagePng } from "@/lib/detailPngExporter";
 import {
@@ -98,7 +103,15 @@ export default function ContentStudioPage() {
   const [dramaRatio, setDramaRatio] = useState<"9:16" | "16:9" | "1:1">("9:16");
   const [planningShortform, setPlanningShortform] = useState(false);
   const [generatingShortform, setGeneratingShortform] = useState(false);
+  const [remasteringShortform, setRemasteringShortform] = useState(false);
   const [shortformError, setShortformError] = useState<string | null>(null);
+
+  // In-app Auto-Commerce Video Review Modal (no need to leave to work-studio!)
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [reviewItems, setReviewItems] = useState<ShortformReviewItem[]>([]);
+  const [loadingReviewList, setLoadingReviewList] = useState(false);
+  const [reviewSelectedId, setReviewSelectedId] = useState<string>("");
+  const [reviewMediaTab, setReviewMediaTab] = useState<"mp4" | "gif" | "raw">("mp4");
 
   // 4-Channel SNS Auto-Upload state (YouTube · Instagram · TikTok · Facebook via PC Auto-Worker)
   const [snsChannels, setSnsChannels] = useState<SnsChannelId[]>([
@@ -358,6 +371,153 @@ export default function ContentStudioPage() {
     } finally {
       setGeneratingShortform(false);
     }
+  };
+
+  // Poll server while a background shortform generation is marked GENERATING
+  useEffect(() => {
+    if (!selectedId || builderState?.top_shortform?.status !== "GENERATING") return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await api.getContent(selectedId);
+        const tsf = res.builder_state?.top_shortform;
+        if (tsf?.status && tsf.status !== "GENERATING") {
+          setContent(res);
+          setBuilderState(res.builder_state || null);
+          if (tsf.status === "COMPLETED") {
+            setShortformError(null);
+            setNotice(`🎬 드라마 실사 숏폼 제작 완료! (${tsf.engine || "AI 실사"})`);
+          } else if (tsf.status === "FAILED") {
+            setShortformError(tsf.failure_reason || "숏폼 생성 중 오류가 발생했습니다.");
+          }
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [selectedId, builderState?.top_shortform?.status]);
+
+  const handleRemasterShortform = async (targetProductId?: string) => {
+    const pid = targetProductId || selectedId;
+    if (!pid) return;
+    setRemasteringShortform(true);
+    setShortformError(null);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const res = await api.remasterDramaShortform(pid, {
+        drama_title: dramaTitle.trim() || undefined,
+        store_cta_text: dramaStoreCta.trim() || undefined,
+        bgm_mood: dramaBgmMood,
+        aspect_ratio: dramaRatio,
+      });
+      if (pid === selectedId) {
+        setContent((prev) =>
+          prev
+            ? {
+                ...prev,
+                detail_html: res.detail_html,
+                builder_state: res.builder_state,
+                shortform_script: res.shortform_script,
+              }
+            : prev
+        );
+        setBuilderState(res.builder_state || null);
+        if (Array.isArray(res.shortform?.agent_logs)) {
+          setDramaAgentLogs(res.shortform.agent_logs);
+        }
+      }
+      setNotice("🛡️ 보관된 결제 원본 클립으로 추가 AI 토큰 없이($0) MP4·GIF 재합성을 완료했습니다!");
+      if (reviewModalOpen) {
+        await refreshReviewList(pid);
+      }
+    } catch (e: any) {
+      const msg = e?.message || "보관 원본 무료 재합성에 실패했습니다.";
+      setShortformError(msg);
+      setErrorMsg(msg);
+    } finally {
+      setRemasteringShortform(false);
+    }
+  };
+
+  const buildCurrentReviewFallback = (): ShortformReviewItem | null => {
+    if (!selectedProduct || !builderState?.top_shortform) return null;
+    const tsf = builderState.top_shortform;
+    if (
+      !tsf.video_url &&
+      !tsf.gif_url &&
+      !tsf.cdn_url &&
+      !tsf.has_saved_raw_clips &&
+      tsf.status !== "GENERATING" &&
+      tsf.status !== "FAILED"
+    ) {
+      return null;
+    }
+    return {
+      product_id: selectedProduct.id,
+      product_name: selectedProduct.product_name,
+      supplier_product_code: selectedProduct.supplier_product_code,
+      status: tsf.status || "COMPLETED",
+      failure_reason: tsf.failure_reason,
+      drama_title: tsf.drama_title || selectedProduct.product_name,
+      curiosity_line: tsf.curiosity_line || "",
+      scenario_summary: tsf.scenario_summary || "",
+      store_cta_text: tsf.store_cta_text || dramaStoreCta,
+      bgm_mood: tsf.bgm_mood || dramaBgmMood,
+      video_url: tsf.video_url || "",
+      video_local_path: tsf.video_local_path || "",
+      gif_url: tsf.gif_url || "",
+      cdn_url: tsf.cdn_url || "",
+      first_frame_url: tsf.first_frame_url || "",
+      engine: tsf.engine || "",
+      duration_seconds: tsf.duration_seconds || 0,
+      has_saved_raw_clips: Boolean(tsf.has_saved_raw_clips),
+      raw_clip_urls: tsf.raw_clip_urls || [],
+      smartstore_registered: isSmartStoreRegistered(selectedProduct),
+    };
+  };
+
+  const refreshReviewList = async (preferPid?: string) => {
+    setLoadingReviewList(true);
+    try {
+      const list = await api.getShortformReviewList();
+      const curFallback = buildCurrentReviewFallback();
+      const merged = [...list];
+      if (curFallback && !merged.some((it) => it.product_id === curFallback.product_id)) {
+        merged.unshift(curFallback);
+      }
+      setReviewItems(merged);
+      const target =
+        (preferPid && merged.find((it) => it.product_id === preferPid)?.product_id) ||
+        (selectedId && merged.find((it) => it.product_id === selectedId)?.product_id) ||
+        merged[0]?.product_id ||
+        "";
+      setReviewSelectedId(target);
+    } catch {
+      const curFallback = buildCurrentReviewFallback();
+      if (curFallback) {
+        setReviewItems([curFallback]);
+        setReviewSelectedId(curFallback.product_id);
+      } else {
+        setReviewItems([]);
+        setReviewSelectedId("");
+      }
+    } finally {
+      setLoadingReviewList(false);
+    }
+  };
+
+  const openVideoReviewModal = async (preferPid?: string) => {
+    setReviewMediaTab("mp4");
+    setReviewModalOpen(true);
+    const curFallback = buildCurrentReviewFallback();
+    if (curFallback) {
+      setReviewItems((prev) =>
+        prev.some((x) => x.product_id === curFallback.product_id) ? prev : [curFallback, ...prev]
+      );
+      setReviewSelectedId(preferPid || curFallback.product_id);
+    }
+    await refreshReviewList(preferPid || selectedId);
   };
 
   // Poll PC worker 4-channel SNS upload status while active
@@ -1357,15 +1517,50 @@ export default function ContentStudioPage() {
                 ) : null}
               </div>
 
-              {/* Shortform failure -> SmartStore live hold banner */}
+              {/* Active background generation notice (survives page navigation!) */}
+              {builderState?.top_shortform?.status === "GENERATING" && !generatingShortform && (
+                <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 text-xs text-indigo-900 flex items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                      <span>백그라운드에서 4인 에이전트 실사 드라마 제작 진행 중...</span>
+                    </div>
+                    <div className="text-[11px] text-indigo-700">
+                      다른 페이지로 이동해도 서버 작업은 멈추지 않으며, 완료 시 자동으로 영상이 표시됩니다.
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Shortform failure -> SmartStore live hold banner + $0 Raw-Clip Recovery */}
               {(shortformError || builderState?.top_shortform?.status === "FAILED") && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-1">
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-2">
                   <div className="font-bold text-rose-700">
                     숏폼 생성 실패 — 스마트스토어 라이브 자동 보류됨
                   </div>
                   <div className="leading-relaxed">
                     {shortformError || builderState?.top_shortform?.failure_reason}
                   </div>
+                  {builderState?.top_shortform?.has_saved_raw_clips && (
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleRemasterShortform(selectedId)}
+                        disabled={remasteringShortform || generatingShortform}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700 disabled:opacity-50 shadow-xs"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>
+                          {remasteringShortform
+                            ? "원본 클립 무료 재합성 중..."
+                            : "보관된 결제 원본으로 무료 재합성 ($0)"}
+                        </span>
+                      </button>
+                      <span className="text-[10px] text-emerald-800 font-semibold">
+                        결제 완료된 원본 클립이 안전 보관되어 추가 토큰이 들지 않습니다.
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1437,15 +1632,14 @@ export default function ContentStudioPage() {
                     <Send className="w-3.5 h-3.5 text-indigo-600" />
                     <span>4채널 SNS 자동 업로드 (YouTube · Instagram · TikTok · Facebook)</span>
                   </div>
-                  <a
-                    href="https://babting22.github.io/work-studio/review.html"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline"
+                  <button
+                    type="button"
+                    onClick={() => openVideoReviewModal(selectedId)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 shadow-2xs"
                   >
-                    <span>발행 이력·검수실</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                    <Play className="w-3 h-3" />
+                    <span>영상 검수실 · 발행 이력</span>
+                  </button>
                 </div>
 
                 {/* Channel Toggles */}
@@ -1535,15 +1729,11 @@ export default function ContentStudioPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleUploadShortformToSns(false)}
-                    disabled={
-                      snsPublishing ||
-                      !snsChannels.length ||
-                      !(builderState?.top_shortform?.video_url || (builderState?.top_shortform as any)?.video_local_path)
-                    }
-                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white border border-indigo-200 text-indigo-700 text-xs font-bold hover:bg-indigo-50 disabled:opacity-50"
+                    onClick={() => openVideoReviewModal(selectedId)}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-indigo-200 text-indigo-700 text-xs font-bold hover:bg-indigo-50"
                   >
-                    <span>검수실에 보내기</span>
+                    <Play className="w-3.5 h-3.5" />
+                    <span>영상 검수실 바로 열기</span>
                   </button>
                 </div>
 
@@ -1808,6 +1998,337 @@ export default function ContentStudioPage() {
           </p>
         </div>
       )}
+      {/* In-App Auto-Commerce Video Review Room Modal */}
+      {reviewModalOpen && (() => {
+        const activeReview =
+          reviewItems.find((it) => it.product_id === reviewSelectedId) ||
+          reviewItems[0] ||
+          null;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setReviewModalOpen(false);
+            }}
+          >
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+              {/* Modal Header */}
+              <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+                <div className="flex items-center gap-2">
+                  <Film className="w-4 h-4 text-indigo-600" />
+                  <span className="font-bold text-sm text-slate-900">
+                    루아픽 오토커머스 자체 영상 검수실
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold">
+                    {reviewItems.length}건
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => refreshReviewList(reviewSelectedId)}
+                    disabled={loadingReviewList}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs font-semibold hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingReviewList ? "animate-spin" : ""}`} />
+                    <span>새로고침</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReviewModalOpen(false)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                    aria-label="검수실 닫기"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Modal Body */}
+              <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
+                {/* Left: Video Player & Controls */}
+                <div className="lg:col-span-8 p-5 bg-slate-950 text-white flex flex-col justify-between gap-4">
+                  {activeReview ? (
+                    <>
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-sm font-bold text-amber-300">
+                              🎬 {activeReview.drama_title || activeReview.product_name}
+                            </div>
+                            <div className="text-[11px] text-slate-400 mt-0.5">
+                              {activeReview.product_name}
+                              {activeReview.engine ? ` · ${activeReview.engine}` : ""}
+                              {activeReview.duration_seconds ? ` · ${activeReview.duration_seconds}초` : ""}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => setReviewMediaTab("mp4")}
+                              className={`px-2.5 py-1 rounded-md font-bold ${
+                                reviewMediaTab === "mp4"
+                                  ? "bg-indigo-600 text-white"
+                                  : "text-slate-400 hover:text-white"
+                              }`}
+                            >
+                              완성 MP4
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setReviewMediaTab("gif")}
+                              className={`px-2.5 py-1 rounded-md font-bold ${
+                                reviewMediaTab === "gif"
+                                  ? "bg-indigo-600 text-white"
+                                  : "text-slate-400 hover:text-white"
+                              }`}
+                            >
+                              상단 GIF
+                            </button>
+                            {activeReview.has_saved_raw_clips && (
+                              <button
+                                type="button"
+                                onClick={() => setReviewMediaTab("raw")}
+                                className={`px-2.5 py-1 rounded-md font-bold ${
+                                  reviewMediaTab === "raw"
+                                    ? "bg-emerald-600 text-white"
+                                    : "text-emerald-400 hover:text-white"
+                                }`}
+                              >
+                                보관 원본 ({activeReview.raw_clip_urls?.length || 0})
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Player Stage */}
+                        {reviewMediaTab === "mp4" && activeReview.video_url ? (
+                          <video
+                            key={activeReview.video_url}
+                            src={activeReview.video_url}
+                            poster={activeReview.first_frame_url || activeReview.cdn_url || activeReview.gif_url || undefined}
+                            controls
+                            playsInline
+                            className="w-full max-h-[52vh] rounded-xl bg-black mx-auto border border-slate-800"
+                          />
+                        ) : reviewMediaTab === "gif" && (activeReview.cdn_url || activeReview.gif_url) ? (
+                          <img
+                            src={activeReview.cdn_url || activeReview.gif_url}
+                            alt={activeReview.product_name}
+                            className="w-full max-h-[52vh] object-contain rounded-xl bg-black mx-auto border border-slate-800"
+                          />
+                        ) : reviewMediaTab === "raw" && activeReview.raw_clip_urls?.length ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {activeReview.raw_clip_urls.map((rawUrl, i) => (
+                              <div key={rawUrl} className="space-y-1">
+                                <div className="text-[11px] font-bold text-emerald-300">
+                                  보관된 결제 원본 {i + 1}막 MP4
+                                </div>
+                                <video
+                                  src={rawUrl}
+                                  controls
+                                  playsInline
+                                  className="w-full max-h-72 rounded-lg bg-black border border-slate-800"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-10 text-center space-y-2">
+                            <Film className="w-8 h-8 text-slate-500 mx-auto" />
+                            <div className="text-xs font-bold text-slate-200">
+                              {activeReview.status === "GENERATING"
+                                ? "백그라운드에서 실사 드라마 영상을 생성 중입니다..."
+                                : activeReview.status === "FAILED"
+                                  ? "영상 생성 실패 상태입니다."
+                                  : "표시할 영상 파일이 아직 없습니다."}
+                            </div>
+                            {activeReview.failure_reason && (
+                              <div className="text-[11px] text-rose-300 max-w-md mx-auto">
+                                {activeReview.failure_reason}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {activeReview.scenario_summary && (
+                          <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 text-[11px] text-slate-300 leading-relaxed">
+                            <span className="text-amber-300 font-bold mr-1.5">시나리오</span>
+                            {activeReview.scenario_summary}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Modal Action Bar */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {activeReview.video_url && (
+                            <a
+                              href={activeReview.video_url}
+                              download
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>MP4 다운로드</span>
+                            </a>
+                          )}
+                          {activeReview.has_saved_raw_clips && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemasterShortform(activeReview.product_id)}
+                              disabled={remasteringShortform}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>{remasteringShortform ? "재합성 중..." : "보관 원본 무료 재합성 ($0)"}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {activeReview.product_id === selectedId && activeReview.video_url && (
+                            <button
+                              type="button"
+                              onClick={() => handleUploadShortformToSns(true)}
+                              disabled={snsPublishing || !snsChannels.length}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white text-xs font-bold disabled:opacity-50"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>
+                                {snsPublishing ? "전송 중..." : `선택 ${snsChannels.length}채널 즉시 업로드`}
+                              </span>
+                            </button>
+                          )}
+                          {activeReview.product_id !== selectedId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedId(activeReview.product_id);
+                                setReviewModalOpen(false);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                            >
+                              <span>이 상품 스튜디오로 열기</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="py-16 text-center text-slate-400 space-y-2">
+                      <Film className="w-10 h-10 mx-auto text-slate-600" />
+                      <div className="text-sm font-bold text-slate-200">
+                        아직 생성된 숏폼 영상이 없습니다.
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        스튜디오에서 [4인 에이전트 실사 드라마 생성]을 실행하면 이곳 검수실에서 바로 재생·확인하실 수 있습니다.
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right: Product Video List & Publish Status */}
+                <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50 p-4 space-y-3 overflow-y-auto max-h-[68vh]">
+                  <div className="text-xs font-bold text-slate-700">
+                    생성·보관된 숏폼 목록 ({reviewItems.length}건)
+                  </div>
+                  <div className="space-y-2">
+                    {reviewItems.map((item) => {
+                      const isSel = activeReview?.product_id === item.product_id;
+                      return (
+                        <button
+                          key={item.product_id}
+                          type="button"
+                          onClick={() => {
+                            setReviewSelectedId(item.product_id);
+                            setReviewMediaTab(item.video_url ? "mp4" : item.has_saved_raw_clips ? "raw" : "gif");
+                          }}
+                          className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-start gap-2.5 ${
+                            isSel
+                              ? "bg-indigo-50 border-indigo-400 ring-1 ring-indigo-300"
+                              : "bg-white border-slate-200 hover:border-indigo-300"
+                          }`}
+                        >
+                          <div className="w-12 h-16 rounded-lg bg-slate-900 overflow-hidden shrink-0 flex items-center justify-center">
+                            {item.first_frame_url || item.cdn_url || item.gif_url ? (
+                              <img
+                                src={item.first_frame_url || item.cdn_url || item.gif_url}
+                                alt={item.product_name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Film className="w-4 h-4 text-slate-500" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="text-xs font-bold text-slate-900 truncate">
+                              {item.drama_title || item.product_name}
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate">
+                              {item.product_name}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1">
+                              {item.status === "COMPLETED" && item.video_url ? (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                                  MP4 완료
+                                </span>
+                              ) : item.status === "GENERATING" ? (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">
+                                  제작 중
+                                </span>
+                              ) : item.status === "FAILED" ? (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">
+                                  실패
+                                </span>
+                              ) : null}
+                              {item.has_saved_raw_clips && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                  원본 보관
+                                </span>
+                              )}
+                              {item.cdn_url && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold">
+                                  스토어 반영
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {snsJobStatus && (
+                    <div className="rounded-xl bg-white border border-indigo-200 p-3 space-y-1.5">
+                      <div className="text-[11px] font-bold text-indigo-900">
+                        최근 4채널 SNS 발행 상태
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        상태: <b>{snsJobStatus.status}</b>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>오토커머스 자체 검수실</span>
+                    <a
+                      href="https://babting22.github.io/work-studio/review.html"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 text-slate-500 hover:text-indigo-600 hover:underline"
+                    >
+                      <span>워크스튜디오 열기</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -169,6 +169,13 @@ function rewriteContentAssets<T extends Record<string, any>>(content: T, liveBas
                 cloned.builder_state.top_shortform.first_frame_url || "",
                 liveBase
               ),
+              ...(Array.isArray(cloned.builder_state.top_shortform.raw_clip_urls)
+                ? {
+                    raw_clip_urls: cloned.builder_state.top_shortform.raw_clip_urls.map((u: string) =>
+                      prefixAssetPath(u || "", liveBase)
+                    ),
+                  }
+                : {}),
             },
           }
         : {}),
@@ -355,7 +362,7 @@ export interface BuilderState {
   hero_source_image?: string;
   cutout_image?: string;
   top_shortform?: {
-    status?: "COMPLETED" | "FAILED" | "PENDING";
+    status?: "COMPLETED" | "FAILED" | "PENDING" | "GENERATING";
     failure_reason?: string | null;
     drama_title?: string;
     curiosity_line?: string;
@@ -371,8 +378,11 @@ export interface BuilderState {
     }>;
     gif_url?: string;
     video_url?: string;
+    video_local_path?: string;
     first_frame_url?: string;
     cdn_url?: string;
+    raw_clip_urls?: string[];
+    has_saved_raw_clips?: boolean;
     engine?: string;
     duration_seconds?: number;
     scenes?: Array<{
@@ -396,6 +406,29 @@ export interface BuilderState {
   };
   sectionOrder: string[];
   sections: Record<string, any>;
+}
+
+export interface ShortformReviewItem {
+  product_id: string;
+  product_name: string;
+  supplier_product_code?: string;
+  status: string;
+  failure_reason?: string | null;
+  drama_title: string;
+  curiosity_line?: string;
+  scenario_summary?: string;
+  store_cta_text?: string;
+  bgm_mood?: "warm_drama" | "cozy_lofi" | "bright_daily";
+  video_url: string;
+  video_local_path?: string;
+  gif_url?: string;
+  cdn_url?: string;
+  first_frame_url?: string;
+  engine?: string;
+  duration_seconds?: number;
+  has_saved_raw_clips?: boolean;
+  raw_clip_urls?: string[];
+  smartstore_registered?: boolean;
 }
 
 export interface ProductContentData {
@@ -888,6 +921,37 @@ export const api = {
       body: JSON.stringify(payload),
     });
     return rewriteContentAssets(res, liveBase);
+  },
+  remasterDramaShortform: async (
+    productId: string,
+    payload?: {
+      drama_title?: string;
+      store_cta_text?: string;
+      bgm_mood?: "warm_drama" | "cozy_lofi" | "bright_daily";
+      aspect_ratio?: "9:16" | "16:9" | "1:1";
+    }
+  ) => {
+    const liveBase = await resolveActiveApiBase();
+    const res = await apiFetch<any>(`/api/contents/${productId}/shortform/remaster`, {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    });
+    return rewriteContentAssets(res, liveBase);
+  },
+  getShortformReviewList: async (): Promise<ShortformReviewItem[]> => {
+    const liveBase = await resolveActiveApiBase();
+    const res = await apiFetch<{ items: ShortformReviewItem[]; count: number }>(
+      `/api/contents/shortform/review-list`
+    );
+    return (res.items || []).map((item) => ({
+      ...item,
+      video_url: prefixAssetPath(item.video_url || "", liveBase),
+      gif_url: prefixAssetPath(item.gif_url || "", liveBase),
+      first_frame_url: prefixAssetPath(item.first_frame_url || "", liveBase),
+      raw_clip_urls: Array.isArray(item.raw_clip_urls)
+        ? item.raw_clip_urls.map((u) => prefixAssetPath(u || "", liveBase))
+        : [],
+    }));
   },
   publishToNaverSmartStore: (
     productId: string,

@@ -80,6 +80,62 @@ class GenerateDramaShortformRequest(BaseModel):
     api_key: str | None = None
 
 
+class RemasterDramaShortformRequest(BaseModel):
+    drama_title: str | None = None
+    store_cta_text: str | None = None
+    bgm_mood: Literal["warm_drama", "cozy_lofi", "bright_daily"] = "warm_drama"
+    aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
+
+
+@router.get("/shortform/review-list")
+def list_shortform_review_items(db: Session = Depends(get_db)) -> dict:
+    """Return all Auto-Commerce products with generated shortform videos or archived raw clips
+    so users can inspect, preview, remaster, and publish directly inside Auto-Commerce."""
+    from app.engines.shortform_generator import get_saved_raw_clips
+
+    products = db.query(Product).order_by(Product.created_at.desc()).all()
+    items: list[dict[str, Any]] = []
+    for p in products:
+        c = db.query(ProductContent).filter(ProductContent.product_id == p.id).first()
+        st = (c.builder_state or {}) if (c and isinstance(c.builder_state, dict)) else {}
+        tsf = dict(st.get("top_shortform") or {})
+        _, raw_urls = get_saved_raw_clips(p)
+        video_url = str(tsf.get("video_url") or "")
+        gif_url = str(tsf.get("gif_url") or "")
+        cdn_url = str(tsf.get("cdn_url") or (p.specs or {}).get("상단숏폼CDN") or "")
+        status = str(tsf.get("status") or ("COMPLETED" if (video_url or cdn_url or gif_url) else ""))
+        if not (video_url or gif_url or cdn_url or raw_urls or status in ("GENERATING", "FAILED")):
+            continue
+        items.append(
+            {
+                "product_id": p.id,
+                "product_name": p.product_name,
+                "supplier_product_code": p.supplier_product_code,
+                "status": status or "PENDING",
+                "failure_reason": tsf.get("failure_reason"),
+                "drama_title": tsf.get("drama_title") or p.product_name,
+                "curiosity_line": tsf.get("curiosity_line") or "",
+                "scenario_summary": tsf.get("scenario_summary") or "",
+                "store_cta_text": tsf.get("store_cta_text") or "루아픽 스토어에서 지금 확인하기 →",
+                "bgm_mood": tsf.get("bgm_mood") or "warm_drama",
+                "video_url": video_url,
+                "video_local_path": tsf.get("video_local_path") or "",
+                "gif_url": gif_url,
+                "cdn_url": cdn_url,
+                "first_frame_url": tsf.get("first_frame_url") or "",
+                "engine": tsf.get("engine") or "",
+                "duration_seconds": tsf.get("duration_seconds") or 0,
+                "has_saved_raw_clips": bool(raw_urls),
+                "raw_clip_urls": raw_urls,
+                "smartstore_registered": bool(
+                    (p.specs or {}).get("스마트스토어상품번호")
+                    or (p.specs or {}).get("스마트스토어원상품번호")
+                ),
+            }
+        )
+    return {"items": items, "count": len(items)}
+
+
 def _ensure_content_and_state(db: Session, product_id: str) -> tuple[Product, ProductContent, dict[str, Any]]:
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:
@@ -300,6 +356,7 @@ def generate_drama_shortform_video(
     from app.engines.shortform_generator import (
         ShortformGenerationError,
         generate_drama_shortform_for_product,
+        get_saved_raw_clips,
     )
 
     product, content, state = _ensure_content_and_state(db, product_id)
@@ -333,20 +390,26 @@ def generate_drama_shortform_video(
             include_subtitles=req.include_subtitles,
         )
     except ShortformGenerationError as exc:
-        # Record FAILED state so SmartStore live publish is strictly held until shortform succeeds
+        # Record FAILED state + any archived paid raw clips so zero-cost ($0) remaster recovery is available
+        _, saved_raw_urls = get_saved_raw_clips(product)
         failed_state = dict(state)
         prev_sf = dict(failed_state.get("top_shortform") or {})
         prev_sf["status"] = "FAILED"
         prev_sf["failure_reason"] = str(exc)
+        prev_sf["has_saved_raw_clips"] = bool(saved_raw_urls)
+        prev_sf["raw_clip_urls"] = saved_raw_urls
         failed_state["top_shortform"] = prev_sf
         content.builder_state = failed_state
         db.commit()
         raise HTTPException(status_code=502, detail=str(exc))
     except Exception as exc:
+        _, saved_raw_urls = get_saved_raw_clips(product)
         failed_state = dict(state)
         prev_sf = dict(failed_state.get("top_shortform") or {})
         prev_sf["status"] = "FAILED"
         prev_sf["failure_reason"] = str(exc)
+        prev_sf["has_saved_raw_clips"] = bool(saved_raw_urls)
+        prev_sf["raw_clip_urls"] = saved_raw_urls
         failed_state["top_shortform"] = prev_sf
         content.builder_state = failed_state
         db.commit()
@@ -366,6 +429,8 @@ def generate_drama_shortform_video(
         "video_url": sf_result.video_url,
         "video_local_path": sf_result.video_local_path,
         "first_frame_url": sf_result.first_frame_url,
+        "raw_clip_urls": sf_result.raw_clip_urls,
+        "has_saved_raw_clips": sf_result.has_saved_raw_clips,
         "engine": sf_result.engine,
         "duration_seconds": sf_result.duration_seconds,
         "scenes": sf_result.scenes,
@@ -384,6 +449,91 @@ def generate_drama_shortform_video(
             "hook_0_3s": sf_result.hook_0_3s,
             "body_3_12s": sf_result.body_3_12s,
             "cta_12_15s": sf_result.cta_12_15s,
+            "scenes": sf_result.scenes,
+            "gif_url": sf_result.gif_url,
+            "video_url": sf_result.video_url,
+            "engine": sf_result.engine,
+        }
+    )
+
+    content.builder_state = updated_state
+    content.shortform_script = updated_script
+    content.detail_html = updated_html
+    db.commit()
+    db.refresh(content)
+
+    return {
+        "product_id": product.id,
+        "shortform": sf_result.to_dict(),
+        "detail_html": content.detail_html,
+        "builder_state": content.builder_state,
+        "shortform_script": content.shortform_script,
+    }
+
+
+@router.post("/{product_id}/shortform/remaster")
+def remaster_drama_shortform(
+    product_id: str,
+    req: RemasterDramaShortformRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Zero-token ($0) safety-net remaster using archived paid Act 1 / Act 2 raw clips."""
+    from app.engines.shortform_generator import (
+        ShortformGenerationError,
+        remaster_drama_shortform_from_saved_clips,
+    )
+
+    product, content, state = _ensure_content_and_state(db, product_id)
+    extra_imgs: list[str] = []
+    if state.get("hero_source_image"):
+        extra_imgs.append(str(state["hero_source_image"]))
+
+    try:
+        sf_result = remaster_drama_shortform_from_saved_clips(
+            product=product,
+            existing_state=state,
+            custom_title=req.drama_title,
+            custom_cta_text=req.store_cta_text,
+            bgm_mood=req.bgm_mood,
+            aspect_ratio=req.aspect_ratio,
+            extra_reference_images=extra_imgs,
+        )
+    except ShortformGenerationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"보관 원본 무료 재합성 실패: {exc}")
+
+    top_shortform_meta: dict[str, Any] = {
+        "status": "COMPLETED",
+        "failure_reason": None,
+        "drama_title": sf_result.drama_title,
+        "curiosity_line": sf_result.curiosity_line,
+        "scenario_summary": sf_result.scenario_summary,
+        "store_cta_text": sf_result.store_cta_text,
+        "bgm_mood": sf_result.bgm_mood,
+        "agent_logs": sf_result.agent_logs,
+        "gif_url": sf_result.gif_url,
+        "gif_local_path": sf_result.gif_local_path,
+        "video_url": sf_result.video_url,
+        "video_local_path": sf_result.video_local_path,
+        "first_frame_url": sf_result.first_frame_url,
+        "raw_clip_urls": sf_result.raw_clip_urls,
+        "has_saved_raw_clips": sf_result.has_saved_raw_clips,
+        "engine": sf_result.engine,
+        "duration_seconds": sf_result.duration_seconds,
+        "scenes": sf_result.scenes,
+        "cdn_url": "",
+    }
+    updated_state = {**state, "top_shortform": top_shortform_meta}
+    updated_html = render_8section_detail_html(product, updated_state)
+
+    updated_script = dict(content.shortform_script or {})
+    updated_script.update(
+        {
+            "duration_seconds": sf_result.duration_seconds,
+            "drama_title": sf_result.drama_title,
+            "curiosity_line": sf_result.curiosity_line,
+            "scenario_summary": sf_result.scenario_summary,
             "scenes": sf_result.scenes,
             "gif_url": sf_result.gif_url,
             "video_url": sf_result.video_url,
