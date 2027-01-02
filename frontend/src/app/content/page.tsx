@@ -113,12 +113,11 @@ export default function ContentStudioPage() {
   const [reviewSelectedId, setReviewSelectedId] = useState<string>("");
   const [reviewMediaTab, setReviewMediaTab] = useState<"mp4" | "gif" | "raw">("mp4");
 
-  // 4-Channel SNS Auto-Upload state (YouTube · Instagram · TikTok · Facebook via PC Auto-Worker)
+  // 3-Channel default (YouTube · Instagram · TikTok; Facebook opt-in when ready)
   const [snsChannels, setSnsChannels] = useState<SnsChannelId[]>([
     "youtube",
     "instagram",
     "tiktok",
-    "facebook",
   ]);
   const [snsTitle, setSnsTitle] = useState("");
   const [snsDesc, setSnsDesc] = useState("");
